@@ -37,7 +37,7 @@
       "text": "מה את מחפשת?\n\n• משאבה לבישה – שנישאת בתוך החזייה\n• משאבה עם קונוסים – לא מחפשת דווקא משאבה לבישה",
       "options": [
         { "id": "wearable", "label": "משאבה לבישה", "next": "quiz_q2" },
-        { "id": "cones", "label": "משאבה עם קונוסים", "next": "result_z2" }
+        { "id": "cones", "label": "משאבה עם קונוסים", "scores": { "z2": 10 }, "next": "quiz_result" }
       ]
     },
     "quiz_q2": {
@@ -67,7 +67,7 @@
     "quiz_result": {
       "type": "scoreResult",
       "note": "בתיקו (2–2) נבחרת W1 – לאשר עם הלקוחה",
-      "outcomes": { "w1": "result_w1", "fit": "result_fit" },
+      "outcomes": { "w1": "result_w1", "fit": "result_fit", "z2": "result_z2" },
       "tieBreaker": "w1"
     },
     "result_w1": {

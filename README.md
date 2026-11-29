@@ -1,44 +1,60 @@
 # Bot Studio
 
-פלטפורמה לבניית בוטי וואטסאפ לקמפיינים – שאלוני התאמת מוצר, שאלות נפוצות, הגרלות והעברה לנציגה.
-כל הבוטים יושבים על **מספר כללי אחד**, והקוד בהודעה הראשונה (`wa.me/972...?text=ZOMEE`) קובע לאיזה בוט נכנסים ומאיזו משפיענית הגיעו.
+פלטפורמה לבניית בוטי וואטסאפ לקמפיינים: שאלוני התאמת מוצר, שאלות נפוצות, הגרלות והעברה לנציגה.
+כל הבוטים יושבים על **מספר כללי אחד**. הקוד בהודעה הראשונה (`wa.me/972...?text=ZOMEE-NOA`) קובע לאיזה בוט נכנסים ומאיזו משפיענית הגיעו.
 
-## הרצה
+רץ כולו על Cloudflare: Worker (שרת + Webhook), D1 (מסד נתונים), Cron (הודעות המשך) ואתר סטטי לדשבורד.
+
+## מה יש בדשבורד
+- **בוטים** – יצירה מתבנית, עורך צמתים עם בדיקת מגבלות וואטסאפ בזמן אמת, מפה, קישורי קמפיין + QR, JSON, תצוגה מקדימה, טיוטה ופרסום.
+- **שיחות** – שיחות שהועברו לנציגה, תשובה מתוך הדשבורד (בתוך חלון 24 השעות), לקיחת שיחה מהבוט והחזרה אליו.
+- **נתונים** – לפי קוד כניסה: כניסות, אנשים, תוצאות שאלון, העברות לנציגה, ולאן הגיעו בבוט.
+- **סימולטור** – כל הבוטים שבאוויר, בלי וואטסאפ.
+
+## הגדרה ב-Cloudflare (פעם אחת)
+
+1. **מסד נתונים:** Storage & Databases → D1 → Create, בשם `bot-app-db`. מעתיקים את ה-Database ID לתוך `wrangler.jsonc` במקום `REPLACE_WITH_D1_DATABASE_ID`. הטבלאות נוצרות לבד בבקשה הראשונה, וגם zomee ובוט ההגרלה נטענים לבד.
+2. **משתנים וסודות:** בפרויקט ה-Worker → Settings → Variables and Secrets:
+
+| שם | סוג | מה זה |
+|---|---|---|
+| `ADMIN_PASSWORD` | Secret | הסיסמה לדשבורד. בלעדיה הדשבורד לא נפתח |
+| `WHATSAPP_TOKEN` | Secret | טוקן קבוע של System User מ-Meta |
+| `WHATSAPP_APP_SECRET` | Secret | App Secret של האפליקציה ב-Meta (App settings → Basic) |
+| `WHATSAPP_VERIFY_TOKEN` | Secret | מחרוזת שאת ממציאה, ומדביקה את אותה מחרוזת ב-Meta |
+| `WHATSAPP_PHONE_NUMBER_ID` | Text | ה-Phone number ID מעמוד WhatsApp → API Setup (לא מספר הטלפון) |
+| `WHATSAPP_DISPLAY_NUMBER` | Text | המספר עצמו בפורמט `972501234567`, לקישורי wa.me |
+
+כל עוד `WHATSAPP_TOKEN` לא מוגדר, המערכת במצב בדיקה: הכל עובד ונשמר, אבל לא נשלח לוואטסאפ.
+
+## חיבור ל-Meta
+
+1. developers.facebook.com → Create App → סוג **Business** → מוסיפים **WhatsApp**.
+2. בעמוד **API Setup** יש מספר בדיקה בחינם. מוסיפים את הטלפון שלך כנמען מורשה.
+3. **Configuration → Webhook:**
+   - Callback URL: `https://<הכתובת-שלך>.workers.dev/api/whatsapp/webhook`
+   - Verify token: אותה מחרוזת כמו `WHATSAPP_VERIFY_TOKEN`
+   - Webhook fields: מסמנים **messages**
+4. שולחים מהטלפון `ZOMEE` למספר הבדיקה, והבוט עונה.
+5. לייצור: מוסיפים מספר אמיתי, עוברים אימות עסק (Business Verification) ויוצרים System User עם הרשאה `whatsapp_business_messaging` לטוקן קבוע.
+
+## פיתוח מקומי
 
 ```bash
 npm install
-npm run dev          # סימולטור בכתובת http://localhost:3000
-npm test             # בדיקות למנוע
-npm run validate-bots  # בדיקת כל הבוטים מול מגבלות וואטסאפ
+cp .dev.vars.example .dev.vars
+npm run dev          # בונה ומריץ את כל המערכת על http://localhost:8787
+npm test             # בדיקות
+npm run typecheck
+npm run validate-bots
 ```
-
-## איך בונים בוט
-
-כל בוט הוא קובץ JSON ב-`src/bots/` (ונרשם ב-`src/bots/index.ts`). בוט הוא גרף של צמתים:
-
-| סוג | מה עושה |
-|---|---|
-| `message` | שולח טקסט וממשיך ל-`next` |
-| `choice` | שאלה עם אפשרויות. עד 3 קצרות → כפתורים, אחרת רשימה (עד 10). לכל אפשרות `next`, ואופציונלית `scores` ו-`set` |
-| `input` | אוסף טקסט או תמונה לתוך משתנה (`{{orderNumber}}`) |
-| `scoreResult` | בוחר תוצאה לפי הניקוד שנצבר (שאלון "איזה מוצר מתאים לי") |
-| `handoff` | עוצר את הבוט ומעביר לנציגה, עם סיכום |
-| `end` | מסיים את השיחה |
-
-לכל צומת אפשר להוסיף `followUp` – הודעה מתוזמנת (למשל "ביצעת רכישה?" אחרי 10 דקות), שמתבטלת אם המשתמשת ממשיכה לכתוב.
-
-הגדרות ברמת הבוט: `entryCodes` (קוד לכל משפיענית), `keywords` (למשל "תפריט"), `fallbackNode`, `sessionTimeoutHours`.
 
 ## מבנה
 
 ```
-src/engine/   מנוע השיחה (פונקציות טהורות), ניתוב, ולידציה, אחסון
-src/bots/     הגדרות הבוטים
-src/app/      הסימולטור ו-API
+src/engine/   מנוע השיחה (פונקציות טהורות), ניתוב לפי קוד, ולידציה
+src/worker/   Cloudflare Worker: Webhook, שליחה לוואטסאפ, D1, Cron, API לדשבורד
+src/bots/     הבוטים שמגיעים עם הקוד ותבניות לבוט חדש
+src/app/      הדשבורד (Next.js, מיוצא כאתר סטטי)
 tests/        בדיקות
 ```
-
-## הלאה
-- חיבור WhatsApp Cloud API (Webhook ושליחה)
-- Postgres במקום האחסון בזיכרון, ותור לתזכורות
-- דשבורד: עריכת בוטים, תיבת שיחות לנציגה, אנליטיקס לפי קוד כניסה

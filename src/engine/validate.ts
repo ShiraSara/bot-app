@@ -13,6 +13,7 @@ export function loadBot(raw: unknown): { bot: Bot | null; issues: Issue[] } {
       issues: parsed.error.issues.map((i) => ({
         level: "error" as const,
         bot: id,
+        node: i.path[0] === "nodes" && typeof i.path[1] === "string" ? i.path[1] : undefined,
         message: `${i.path.join(".")}: ${i.message}`,
       })),
     };

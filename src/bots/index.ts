@@ -1,6 +1,6 @@
-import type { Bot } from "@/engine/schema";
-import type { PlatformConfig } from "@/engine/router";
-import { loadBot, validatePlatform, type Issue } from "@/engine/validate";
+import type { Bot } from "../engine/schema";
+import type { PlatformConfig } from "../engine/router";
+import { loadBot, validatePlatform, type Issue } from "../engine/validate";
 import zomee from "./zomee.json";
 import giveawayDemo from "./giveaway-demo.json";
 

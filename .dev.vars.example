@@ -1,0 +1,8 @@
+# Copy to .dev.vars for local development (wrangler dev). Never commit .dev.vars.
+ADMIN_PASSWORD=dev-password
+WHATSAPP_VERIFY_TOKEN=dev-verify
+ALLOW_UNSIGNED_WEBHOOKS=true
+# Optional: point at a mock Graph API to test sending
+# WHATSAPP_TOKEN=test
+# WHATSAPP_PHONE_NUMBER_ID=123
+# WHATSAPP_API_BASE=http://localhost:9999

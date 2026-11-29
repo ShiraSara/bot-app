@@ -197,3 +197,22 @@ describe("validator", () => {
     expect(msgs).toContain("unreachable");
   });
 });
+
+describe("robustness after a bot is edited", () => {
+  it("restarts when the node she was waiting on was removed", async () => {
+    const { send, store } = setup();
+    await send("ZOMEE");
+    const s = (await store.getSession("u1"))!;
+    await store.saveSession({ ...s, waitingFor: "deleted_node" });
+    const r = await new Router(platformConfig(), store).handleIncoming("u1", { kind: "text", text: "היי" }, T0 + 5 * MIN);
+    expect(last(r.outgoing).kind).toBe("list");
+  });
+
+  it("Z2 path is counted as a quiz result", async () => {
+    const { send, tap, session } = setup();
+    await send("ZOMEE");
+    await tap("main_menu::pumps");
+    await tap("quiz_q1::cones");
+    expect((await session())?.vars.result).toBe("z2");
+  });
+});

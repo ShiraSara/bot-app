@@ -1,10 +1,10 @@
 import { Router } from "@/engine/router";
 import { MemoryStore } from "@/engine/store";
-import { platformConfig } from "@/bots";
+import type { Bot } from "@/engine/schema";
 
 /**
- * Simulator runtime. Runs entirely in the browser: the engine is pure, so the
- * simulator needs no server and deploys as static files.
+ * Simulator runtime. Runs entirely in the browser: the engine is pure, so it
+ * can run published bots or an unsaved draft without touching WhatsApp.
  */
 export type SimAction =
   | { action: "text"; text: string }
@@ -17,10 +17,18 @@ export type SimAction =
 
 export class Simulator {
   store = new MemoryStore();
-  router = new Router(platformConfig(), this.store);
+  router: Router;
   offsetMs = 0;
 
-  constructor(readonly contactId = "sim-user") {}
+  constructor(
+    bots: Bot[],
+    readonly contactId = "sim-user",
+  ) {
+    this.router = new Router(
+      { bots, defaultReply: "הי! 👋 לא הצלחנו לזהות מאיזה קמפיין הגעת. אפשר לשלוח שוב את ההודעה מהקישור שקיבלת?" },
+      this.store,
+    );
+  }
 
   now() {
     return Date.now() + this.offsetMs;
@@ -59,8 +67,9 @@ export class Simulator {
       now: this.now(),
       session: await this.store.getSession(id),
       transcript: await this.store.getTranscript(id),
-      bots: this.router.bots.map((b) => ({ id: b.id, name: b.name, entryCodes: b.entryCodes })),
       error,
     };
   }
 }
+
+export type SimSnapshot = Awaited<ReturnType<Simulator["run"]>>;

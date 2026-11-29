@@ -194,8 +194,8 @@ export function handleMessage(bot: Bot, session: Session, msg: Incoming, now: nu
     }
   }
 
-  // 3. Nothing pending: the previous path finished, so show the start again.
-  if (!s.waitingFor) {
+  // 3. Nothing pending (or the node was removed in a newer version): start again.
+  if (!s.waitingFor || !bot.nodes[s.waitingFor]) {
     run.enter(bot.startNode);
     return run.result();
   }
@@ -254,6 +254,7 @@ export function runDueFollowUps(bot: Bot, session: Session, now: number): StepRe
   s.followUps = s.followUps.filter((f) => f.dueAt > now);
   if (s.status !== "active") return run.result();
   for (const f of due) {
+    if (!bot.nodes[f.goto]) continue; // node removed since the follow-up was scheduled
     run.events.push({ type: "followup_fired", botId: bot.id, nodeId: f.goto });
     run.enter(f.goto);
     if (run.session.status !== "active") break;

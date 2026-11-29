@@ -3,11 +3,13 @@ import type { BotEvent, Incoming, Outgoing, Session } from "./types";
 export type TranscriptEntry =
   | { at: number; from: "user"; message: Incoming }
   | { at: number; from: "bot"; message: Outgoing }
-  | { at: number; from: "system"; text: string };
+  | { at: number; from: "system"; text: string }
+  /** A human agent's reply from the inbox. */
+  | { at: number; from: "agent"; text: string };
 
 /**
  * Persistence boundary. The in-memory version below powers the simulator;
- * a Postgres implementation plugs in here when we connect WhatsApp.
+ * the D1 implementation (src/worker/d1-store.ts) runs in production.
  */
 export interface Store {
   getSession(contactId: string): Promise<Session | null>;
@@ -18,13 +20,14 @@ export interface Store {
   appendTranscript(contactId: string, entries: TranscriptEntry[]): Promise<void>;
   getTranscript(contactId: string): Promise<TranscriptEntry[]>;
   clearTranscript(contactId: string): Promise<void>;
-  recordEvents(contactId: string, at: number, events: BotEvent[]): Promise<void>;
+  /** Events are tagged with the session's bot and source for analytics. */
+  recordEvents(session: Session, at: number, events: BotEvent[]): Promise<void>;
 }
 
 export class MemoryStore implements Store {
   sessions = new Map<string, Session>();
   transcripts = new Map<string, TranscriptEntry[]>();
-  events: { contactId: string; at: number; event: BotEvent }[] = [];
+  events: { contactId: string; source: string | null; at: number; event: BotEvent }[] = [];
 
   async getSession(id: string) {
     const s = this.sessions.get(id);
@@ -50,7 +53,7 @@ export class MemoryStore implements Store {
   async clearTranscript(id: string) {
     this.transcripts.delete(id);
   }
-  async recordEvents(contactId: string, at: number, events: BotEvent[]) {
-    for (const event of events) this.events.push({ contactId, at, event });
+  async recordEvents(session: Session, at: number, events: BotEvent[]) {
+    for (const event of events) this.events.push({ contactId: session.contactId, source: session.source, at, event });
   }
 }

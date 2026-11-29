@@ -110,9 +110,19 @@ export class Router {
     return next;
   }
 
+  /** A human agent takes over a conversation the bot is still handling. */
+  async takeOver(contactId: string, now = Date.now()): Promise<Session | null> {
+    const session = await this.store.getSession(contactId);
+    if (!session || session.status === "handoff") return session;
+    const next: Session = { ...session, status: "handoff", followUps: [], lastActivityAt: now };
+    await this.store.saveSession(next);
+    await this.store.appendTranscript(contactId, [{ at: now, from: "system", text: "נציגה לקחה את השיחה" }]);
+    return next;
+  }
+
   private async commit(bot: Bot, r: StepResult, now: number): Promise<RouteResult> {
     await this.store.saveSession(r.session);
-    await this.store.recordEvents(r.session.contactId, now, r.events);
+    await this.store.recordEvents(r.session, now, r.events);
     const system: TranscriptEntry[] = r.events
       .filter((e) => e.type === "handoff")
       .map((e) => ({ at: now, from: "system" as const, text: `הועבר לנציגה${e.type === "handoff" && e.summary ? `: ${e.summary}` : ""}` }));

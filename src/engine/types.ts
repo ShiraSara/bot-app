@@ -3,7 +3,9 @@ export type Incoming =
   | { kind: "text"; text: string }
   /** Tap on a button or list row. `payload` is the id we attached when sending. */
   | { kind: "reply"; payload: string; title?: string }
-  | { kind: "image"; url: string; caption?: string };
+  | { kind: "image"; url: string; caption?: string }
+  /** Anything the engine doesn't understand (voice note, sticker, location...). */
+  | { kind: "other"; type: string };
 
 /** What we send back. Mirrors what WhatsApp can display. */
 export type Outgoing =

@@ -1,195 +1,123 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import type { Outgoing, Session } from "@/engine/types";
-import type { TranscriptEntry } from "@/engine/store";
-import { Simulator, type SimAction } from "@/lib/sim";
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import { api } from "@/lib/api";
+import { useConfig } from "@/components/Shell";
 
-type Snapshot = {
-  now: number;
-  session: Session | null;
-  transcript: TranscriptEntry[];
-  bots: { id: string; name: string; entryCodes: string[] }[];
-  error?: string;
+type BotSummary = {
+  id: string;
+  name: string;
+  entryCodes: string[];
+  published: boolean;
+  publishedAt: number | null;
+  updatedAt: number;
+  hasUnpublishedChanges: boolean;
 };
 
-function Linkified({ text }: { text: string }) {
-  const parts = text.split(/(https?:\/\/[^\s)]+)/g);
-  return (
-    <>
-      {parts.map((p, i) =>
-        /^https?:\/\//.test(p) ? (
-          <a key={i} href={p} target="_blank" rel="noreferrer">
-            {p}
-          </a>
-        ) : (
-          <span key={i}>{p}</span>
-        ),
-      )}
-    </>
-  );
-}
+export default function BotsPage() {
+  const config = useConfig();
+  const [bots, setBots] = useState<BotSummary[] | null>(null);
+  const [error, setError] = useState("");
+  const [creating, setCreating] = useState(false);
+  const [form, setForm] = useState({ name: "", id: "", entryCode: "", template: "menu" });
 
-function BotMessage({ m, onTap, open }: { m: Outgoing; onTap: (id: string, title: string) => void; open: boolean }) {
-  const [expanded, setExpanded] = useState(open);
-  useEffect(() => setExpanded(open), [open]);
-  return (
-    <div className="msg bot">
-      <Linkified text={m.text} />
-      {m.kind === "buttons" && (
-        <div className="opts">
-          {m.buttons.map((b) => (
-            <button key={b.id} onClick={() => onTap(b.id, b.title)}>
-              {b.title}
-            </button>
-          ))}
-        </div>
-      )}
-      {m.kind === "list" && (
-        <div className="opts">
-          <button onClick={() => setExpanded((x) => !x)}>☰ {m.button}</button>
-          {expanded && (
-            <div className="list-rows">
-              {m.rows.map((r) => (
-                <button key={r.id} onClick={() => onTap(r.id, r.title)}>
-                  {r.title}
-                  {r.description && <small>{r.description}</small>}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
-
-export default function SimulatorPage() {
-  const [sim] = useState(() => new Simulator());
-  const [snap, setSnap] = useState<Snapshot | null>(null);
-  const [text, setText] = useState("");
-  const bodyRef = useRef<HTMLDivElement>(null);
-
-  const call = useCallback(async (a: SimAction) => setSnap(await sim.run(a)), [sim]);
-
+  const load = () => api<BotSummary[]>("/bots").then(setBots).catch((e) => setError(e.message));
   useEffect(() => {
-    call({ action: "state" });
-    // Real-time follow-ups: poll the scheduler every few seconds.
-    const t = setInterval(() => call({ action: "tick" }), 5000);
-    return () => clearInterval(t);
-  }, [call]);
+    load();
+  }, []);
 
-  const count = snap?.transcript.length ?? 0;
-  useEffect(() => {
-    bodyRef.current?.scrollTo({ top: bodyRef.current.scrollHeight, behavior: "smooth" });
-  }, [count]);
-
-  const send = (t: string) => {
-    if (!t.trim()) return;
-    setText("");
-    call({ action: "text", text: t });
+  const create = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError("");
+    try {
+      const { id } = await api<{ id: string }>("/bots", { method: "POST", json: form });
+      window.location.href = `/bots/edit?id=${encodeURIComponent(id)}`;
+    } catch (err) {
+      setError((err as Error).message);
+    }
   };
 
-  const s = snap?.session;
-  const bot = snap?.bots.find((b) => b.id === s?.botId);
-  const lastBotIndex = snap ? snap.transcript.map((e) => e.from).lastIndexOf("bot") : -1;
-
   return (
-    <div className="layout">
-      <aside className="panel">
-        <h1>סימולטור בוטים</h1>
-        <p className="muted">בדיקת בוטים בלי וואטסאפ. כל הבוטים יושבים על אותו מספר – הקוד בהודעה הראשונה קובע לאיזה בוט נכנסים.</p>
+    <div>
+      <div className="row between">
+        <h1>בוטים</h1>
+        <button className="btn primary" onClick={() => setCreating((x) => !x)}>
+          + בוט חדש
+        </button>
+      </div>
 
-        <h2>קודי כניסה</h2>
-        {snap?.bots.map((b) => (
-          <div key={b.id} style={{ marginBottom: 8 }}>
-            <div>{b.name}</div>
-            {b.entryCodes.map((c) => (
-              <button key={c} className="chip" onClick={() => send(c)}>
-                {c}
-              </button>
+      {creating && (
+        <form className="card" onSubmit={create}>
+          <h2>בוט חדש</h2>
+          <div className="grid2">
+            <label className="field">
+              <span>שם</span>
+              <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="למשל: סטודיו נועה – הגרלת חנוכה" required />
+            </label>
+            <label className="field">
+              <span>מזהה (באנגלית)</span>
+              <input
+                value={form.id}
+                onChange={(e) => setForm({ ...form, id: e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, "-") })}
+                placeholder="noa-hanukkah"
+                dir="ltr"
+                required
+              />
+            </label>
+            <label className="field">
+              <span>קוד כניסה ראשון</span>
+              <input
+                value={form.entryCode}
+                onChange={(e) => setForm({ ...form, entryCode: e.target.value.toUpperCase() })}
+                placeholder="NOA"
+                dir="ltr"
+                required
+              />
+            </label>
+          </div>
+          <div className="templates">
+            {config?.templates.map((t) => (
+              <label key={t.id} className={`template ${form.template === t.id ? "selected" : ""}`}>
+                <input type="radio" name="template" value={t.id} checked={form.template === t.id} onChange={() => setForm({ ...form, template: t.id })} />
+                <strong>{t.name}</strong>
+                <span className="muted">{t.description}</span>
+              </label>
             ))}
           </div>
-        ))}
-
-        <h2>פעולות</h2>
-        <button className="btn" onClick={() => call({ action: "tick", advanceMinutes: 10 })}>
-          ⏩ קפיצה של 10 דק׳
-        </button>
-        <button className="btn" onClick={() => call({ action: "image", url: "https://example.com/photo.jpg" })}>
-          📷 שליחת תמונה
-        </button>
-        <button className="btn" onClick={() => call({ action: "reset" })}>
-          ↺ איפוס שיחה
-        </button>
-        {s?.status === "handoff" && (
-          <button className="btn primary" onClick={() => call({ action: "release" })}>
-            החזרה לבוט
-          </button>
-        )}
-
-        <h2>מצב השיחה</h2>
-        {s ? (
-          <dl className="kv">
-            <dt>בוט</dt>
-            <dd>{bot?.name ?? s.botId}</dd>
-            <dt>מקור</dt>
-            <dd>{s.source ?? "—"}</dd>
-            <dt>סטטוס</dt>
-            <dd>
-              <span className="badge">{s.status}</span>
-            </dd>
-            <dt>ממתין ב-</dt>
-            <dd>{s.waitingFor ?? "—"}</dd>
-            <dt>ניקוד</dt>
-            <dd>{Object.keys(s.scores).length ? JSON.stringify(s.scores) : "—"}</dd>
-            <dt>משתנים</dt>
-            <dd>{Object.keys(s.vars).length ? JSON.stringify(s.vars) : "—"}</dd>
-            <dt>תזכורות</dt>
-            <dd>
-              {s.followUps.length
-                ? s.followUps.map((f) => `${f.goto} בעוד ${Math.max(0, Math.round((f.dueAt - snap!.now) / 60000))} דק׳`).join(", ")
-                : "—"}
-            </dd>
-          </dl>
-        ) : (
-          <p className="muted">אין שיחה פעילה. לחצי על קוד כניסה כדי להתחיל.</p>
-        )}
-        {snap?.error && <p className="error">{snap.error}</p>}
-      </aside>
-
-      <section className="chat">
-        <div className="chat-head">{bot?.name ?? "מספר כללי"}</div>
-        <div className="chat-body" ref={bodyRef}>
-          {snap?.transcript.map((e, i) => {
-            if (e.from === "system") return <div key={i} className="msg system">{e.text}</div>;
-            if (e.from === "bot")
-              return (
-                <BotMessage
-                  key={i}
-                  m={e.message}
-                  open={i === lastBotIndex}
-                  onTap={(payload, title) => call({ action: "reply", payload, title })}
-                />
-              );
-            const m = e.message;
-            const label = m.kind === "text" ? m.text : m.kind === "reply" ? (m.title ?? m.payload) : "📷 תמונה";
-            return <div key={i} className="msg user">{label}</div>;
-          })}
-        </div>
-        <form
-          className="chat-input"
-          onSubmit={(ev) => {
-            ev.preventDefault();
-            send(text);
-          }}
-        >
-          <input value={text} onChange={(e) => setText(e.target.value)} placeholder="כתבי הודעה…" />
           <button className="btn primary" type="submit">
-            שליחה
+            יצירה
           </button>
         </form>
-      </section>
+      )}
+
+      {error && <p className="error">{error}</p>}
+      {!bots && !error && <p className="muted">טוען…</p>}
+      {bots && bots.length === 0 && <p className="muted">אין בוטים עדיין.</p>}
+
+      <div className="bot-grid">
+        {bots?.map((b) => (
+          <Link key={b.id} href={`/bots/edit?id=${encodeURIComponent(b.id)}`} className="card bot-card">
+            <div className="row between">
+              <strong>{b.name}</strong>
+              {b.published ? (
+                <span className="badge ok">{b.hasUnpublishedChanges ? "באוויר · יש שינויים" : "באוויר"}</span>
+              ) : (
+                <span className="badge">טיוטה</span>
+              )}
+            </div>
+            <div className="muted ltr">{b.id}</div>
+            <div>
+              {b.entryCodes.map((c) => (
+                <span key={c} className="chip">
+                  {c}
+                </span>
+              ))}
+            </div>
+            <div className="muted small">עודכן {new Date(b.updatedAt).toLocaleString("he-IL")}</div>
+          </Link>
+        ))}
+      </div>
     </div>
   );
 }

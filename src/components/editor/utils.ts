@@ -1,0 +1,139 @@
+import type { BotInput } from "@/engine/schema";
+
+export type Draft = BotInput;
+export type DraftNode = Draft["nodes"][string];
+export type NodeType = DraftNode["type"];
+
+export const NODE_TYPES: { type: NodeType; label: string; icon: string; help: string }[] = [
+  { type: "message", label: "הודעה", icon: "💬", help: "שולח טקסט וממשיך הלאה" },
+  { type: "choice", label: "שאלה", icon: "🔘", help: "כפתורים או רשימה – כל תשובה מובילה למקום אחר" },
+  { type: "input", label: "איסוף", icon: "✍️", help: "שומר טקסט או תמונה שהלקוחה שולחת" },
+  { type: "scoreResult", label: "תוצאת ניקוד", icon: "🏆", help: "בוחר מוצר לפי הניקוד שנצבר בשאלות" },
+  { type: "handoff", label: "העברה לנציגה", icon: "🙋‍♀️", help: "עוצר את הבוט ומעביר לתיבת השיחות" },
+  { type: "end", label: "סיום", icon: "🏁", help: "מסיים את השיחה" },
+];
+
+export const typeInfo = (t: NodeType) => NODE_TYPES.find((n) => n.type === t)!;
+
+export function newNode(type: NodeType): DraftNode {
+  switch (type) {
+    case "message":
+      return { type, text: "טקסט ההודעה" };
+    case "choice":
+      return { type, text: "השאלה?", options: [{ id: "opt1", label: "אפשרות 1", next: "" }] };
+    case "input":
+      return { type, text: "מה ...?", variable: "answer", next: "" };
+    case "scoreResult":
+      return { type, outcomes: {}, tieBreaker: "" };
+    case "handoff":
+      return { type, text: "נציגה תחזור אלייך כאן בהקדם 💜" };
+    case "end":
+      return { type, text: "תודה! 💜" };
+  }
+}
+
+export function uniqueId(draft: Draft, base: string) {
+  let i = 1;
+  while (`${base}_${i}` in draft.nodes) i++;
+  return `${base}_${i}`;
+}
+
+/** Every node id this node points to. */
+export function targets(node: DraftNode): string[] {
+  const out: string[] = [];
+  if (node.followUp?.goto) out.push(node.followUp.goto);
+  if (node.type === "message" && node.next) out.push(node.next);
+  if (node.type === "choice") out.push(...node.options.map((o) => o.next).filter(Boolean));
+  if (node.type === "input" && node.next) out.push(node.next);
+  if (node.type === "scoreResult") out.push(...Object.values(node.outcomes));
+  return out;
+}
+
+export function referencesTo(draft: Draft, id: string): string[] {
+  const where: string[] = [];
+  if (draft.startNode === id) where.push("צומת התחלה");
+  if (draft.fallbackNode === id) where.push("צומת למקרה שלא הבינו");
+  for (const [k, v] of Object.entries(draft.keywords ?? {})) if (v === id) where.push(`מילת מפתח "${k}"`);
+  for (const [nid, n] of Object.entries(draft.nodes)) if (nid !== id && targets(n).includes(id)) where.push(nid);
+  return where;
+}
+
+/** Rename a node and update every reference to it. */
+export function renameNode(draft: Draft, from: string, to: string): Draft {
+  const r = (x: string | undefined) => (x === from ? to : x);
+  const nodes: Draft["nodes"] = {};
+  for (const [id, n] of Object.entries(draft.nodes)) {
+    const c = structuredClone(n);
+    if (c.followUp) c.followUp.goto = r(c.followUp.goto)!;
+    if (c.type === "message") c.next = r(c.next);
+    if (c.type === "input") c.next = r(c.next)!;
+    if (c.type === "choice") c.options = c.options.map((o) => ({ ...o, next: r(o.next)! }));
+    if (c.type === "scoreResult") c.outcomes = Object.fromEntries(Object.entries(c.outcomes).map(([k, v]) => [k, r(v)!]));
+    nodes[id === from ? to : id] = c;
+  }
+  return {
+    ...draft,
+    nodes,
+    startNode: r(draft.startNode)!,
+    fallbackNode: r(draft.fallbackNode),
+    keywords: Object.fromEntries(Object.entries(draft.keywords ?? {}).map(([k, v]) => [k, r(v)!])),
+  };
+}
+
+export function nodeSummary(n: DraftNode): string {
+  if (n.type === "scoreResult") return Object.keys(n.outcomes).join(" / ") || "—";
+  const t = ("text" in n ? n.text : "") ?? "";
+  return t.split("\n").find((l) => l.trim()) ?? "";
+}
+
+export function scoresToText(s?: Record<string, number>) {
+  return Object.entries(s ?? {})
+    .map(([k, v]) => `${k}:${v}`)
+    .join(", ");
+}
+
+export function textToScores(t: string): Record<string, number> | undefined {
+  const out: Record<string, number> = {};
+  for (const part of t.split(",")) {
+    const [k, v] = part.split(":").map((x) => x.trim());
+    if (k) out[k] = Number(v ?? 1) || 0;
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
+export function varsToText(s?: Record<string, string>) {
+  return Object.entries(s ?? {})
+    .map(([k, v]) => `${k}=${v}`)
+    .join(", ");
+}
+
+export function textToVars(t: string): Record<string, string> | undefined {
+  const out: Record<string, string> = {};
+  for (const part of t.split(",")) {
+    const i = part.indexOf("=");
+    if (i > 0) out[part.slice(0, i).trim()] = part.slice(i + 1).trim();
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
+/** Layered layout for the map: BFS depth from the start node. */
+export function layout(draft: Draft) {
+  const depth = new Map<string, number>();
+  const queue: string[] = [];
+  const push = (id: string, d: number) => {
+    if (!(id in draft.nodes) || depth.has(id)) return;
+    depth.set(id, d);
+    queue.push(id);
+  };
+  push(draft.startNode, 0);
+  for (const v of Object.values(draft.keywords ?? {})) push(v, 1);
+  while (queue.length) {
+    const id = queue.shift()!;
+    for (const t of targets(draft.nodes[id])) push(t, depth.get(id)! + 1);
+  }
+  const maxDepth = Math.max(0, ...depth.values());
+  for (const id of Object.keys(draft.nodes)) if (!depth.has(id)) depth.set(id, maxDepth + 1);
+  const layers: string[][] = [];
+  for (const [id, d] of depth) (layers[d] ??= []).push(id);
+  return { layers: layers.filter(Boolean), depth };
+}
