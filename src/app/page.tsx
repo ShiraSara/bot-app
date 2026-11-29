@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Outgoing, Session } from "@/engine/types";
 import type { TranscriptEntry } from "@/engine/store";
+import { Simulator, type SimAction } from "@/lib/sim";
 
 type Snapshot = {
   now: number;
@@ -11,8 +12,6 @@ type Snapshot = {
   bots: { id: string; name: string; entryCodes: string[] }[];
   error?: string;
 };
-
-const CONTACT = "sim-user";
 
 function Linkified({ text }: { text: string }) {
   const parts = text.split(/(https?:\/\/[^\s)]+)/g);
@@ -65,19 +64,13 @@ function BotMessage({ m, onTap, open }: { m: Outgoing; onTap: (id: string, title
   );
 }
 
-export default function Simulator() {
+export default function SimulatorPage() {
+  const [sim] = useState(() => new Simulator());
   const [snap, setSnap] = useState<Snapshot | null>(null);
   const [text, setText] = useState("");
   const bodyRef = useRef<HTMLDivElement>(null);
 
-  const call = useCallback(async (body: Record<string, unknown>) => {
-    const res = await fetch("/api/sim", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ contactId: CONTACT, ...body }),
-    });
-    setSnap(await res.json());
-  }, []);
+  const call = useCallback(async (a: SimAction) => setSnap(await sim.run(a)), [sim]);
 
   useEffect(() => {
     call({ action: "state" });
