@@ -1,0 +1,74 @@
+:root {
+  --bg: #f3f4f6;
+  --panel: #ffffff;
+  --text: #111827;
+  --muted: #6b7280;
+  --border: #e5e7eb;
+  --accent: #128c7e;
+  --chat-bg: #efeae2;
+  --bubble-in: #ffffff;
+  --bubble-out: #d9fdd3;
+  --system: #fff3c4;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0b141a;
+    --panel: #111b21;
+    --text: #e9edef;
+    --muted: #8696a0;
+    --border: #2a3942;
+    --accent: #00a884;
+    --chat-bg: #0b141a;
+    --bubble-in: #202c33;
+    --bubble-out: #005c4b;
+    --system: #3b3418;
+  }
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: system-ui, -apple-system, "Segoe UI", Arial, sans-serif;
+  font-size: 15px;
+}
+button { font: inherit; cursor: pointer; }
+input { font: inherit; }
+
+.layout { display: grid; grid-template-columns: 320px 1fr; gap: 16px; padding: 16px; height: 100vh; max-width: 1200px; margin: 0 auto; }
+@media (max-width: 800px) { .layout { grid-template-columns: 1fr; height: auto; } }
+
+.panel { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 16px; overflow: auto; }
+.panel h1 { font-size: 18px; margin: 0 0 4px; }
+.panel h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 20px 0 8px; }
+.muted { color: var(--muted); font-size: 13px; }
+.chip { display: inline-block; border: 1px solid var(--border); background: transparent; color: var(--text); border-radius: 999px; padding: 3px 10px; margin: 2px; font-size: 13px; direction: ltr; }
+.chip:hover { border-color: var(--accent); }
+.btn { border: 1px solid var(--border); background: transparent; color: var(--text); border-radius: 8px; padding: 6px 10px; margin: 2px; font-size: 13px; }
+.btn.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+.kv { font-size: 13px; display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; }
+.kv dt { color: var(--muted); }
+.kv dd { margin: 0; direction: ltr; text-align: right; word-break: break-all; }
+.badge { display: inline-block; border-radius: 6px; padding: 1px 8px; font-size: 12px; background: var(--system); }
+
+.chat { display: flex; flex-direction: column; border-radius: 12px; overflow: hidden; border: 1px solid var(--border); min-height: 0; }
+@media (max-width: 800px) { .chat { height: 80vh; } }
+.chat-head { background: var(--accent); color: #fff; padding: 12px 16px; font-weight: 600; }
+.chat-body { flex: 1; overflow-y: auto; background: var(--chat-bg); padding: 16px; display: flex; flex-direction: column; gap: 6px; }
+.msg { max-width: 80%; padding: 8px 10px; border-radius: 8px; white-space: pre-wrap; word-wrap: break-word; line-height: 1.45; box-shadow: 0 1px 1px rgba(0,0,0,.08); }
+.msg.user { align-self: flex-end; background: var(--bubble-out); }
+.msg.bot { align-self: flex-start; background: var(--bubble-in); }
+.msg.system { align-self: center; background: var(--system); font-size: 13px; max-width: 90%; text-align: center; }
+.msg a { color: var(--accent); }
+.msg .opts { margin-top: 8px; display: flex; flex-direction: column; gap: 4px; border-top: 1px solid var(--border); padding-top: 6px; }
+.msg .opts button { background: transparent; border: none; color: var(--accent); padding: 6px; border-radius: 6px; text-align: center; }
+.msg .opts button:hover { background: rgba(0,0,0,.05); }
+.list-rows { display: flex; flex-direction: column; gap: 2px; margin-top: 6px; }
+.list-rows button { text-align: right; background: transparent; border: none; border-bottom: 1px solid var(--border); padding: 8px 4px; color: var(--text); }
+.list-rows button small { display: block; color: var(--muted); }
+.list-rows button:hover { background: rgba(0,0,0,.04); }
+.chat-input { display: flex; gap: 8px; padding: 10px; background: var(--panel); border-top: 1px solid var(--border); }
+.chat-input input { flex: 1; padding: 10px 14px; border-radius: 999px; border: 1px solid var(--border); background: var(--bg); color: var(--text); }
+.error { color: #dc2626; font-size: 13px; white-space: pre-wrap; }

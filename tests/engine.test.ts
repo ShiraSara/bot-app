@@ -1,0 +1,199 @@
+import { describe, expect, it } from "vitest";
+import { Router } from "@/engine/router";
+import { MemoryStore } from "@/engine/store";
+import { loadBot } from "@/engine/validate";
+import { platformConfig } from "@/bots";
+import type { Outgoing } from "@/engine/types";
+
+const T0 = Date.UTC(2026, 10, 29, 10, 0);
+const MIN = 60_000;
+
+function setup() {
+  const store = new MemoryStore();
+  const router = new Router(platformConfig(), store);
+  let now = T0;
+  const send = (text: string) => router.handleIncoming("u1", { kind: "text", text }, (now += 1000));
+  const tap = (payload: string) => router.handleIncoming("u1", { kind: "reply", payload }, (now += 1000));
+  const advance = (ms: number) => router.tick((now += ms));
+  return { store, router, send, tap, advance, session: () => store.getSession("u1") };
+}
+
+const last = (out: Outgoing[]) => out[out.length - 1];
+const allText = (out: Outgoing[]) => out.map((o) => o.text).join("\n");
+
+describe("routing on a shared number", () => {
+  it("unknown sender without a code gets the default reply", async () => {
+    const { send } = setup();
+    const r = await send("שלום");
+    expect(r.botId).toBeNull();
+    expect(allText(r.outgoing)).toContain("לא הצלחנו לזהות");
+  });
+
+  it("entry code starts the right bot and records the source", async () => {
+    const { send, session } = setup();
+    const r = await send("הי, הגעתי מהסטורי ZOMEE");
+    expect(r.botId).toBe("zomee");
+    expect(r.outgoing[0].text).toContain("חלבית");
+    expect(last(r.outgoing).kind).toBe("list");
+    expect((await session())?.source).toBe("ZOMEE");
+  });
+
+  it("longest code wins and a new code switches bots mid-conversation", async () => {
+    const { send, session } = setup();
+    await send("ZOMEE");
+    const r = await send("GIVEAWAY-NOA");
+    expect(r.botId).toBe("giveaway-demo");
+    expect((await session())?.source).toBe("GIVEAWAY-NOA");
+  });
+
+  it("does not match a code inside another word", async () => {
+    const { send } = setup();
+    expect((await send("ZOMEEX")).botId).toBeNull();
+  });
+});
+
+describe("zomee pump quiz", () => {
+  it("W1 path by tapping buttons, then a follow-up after 10 minutes", async () => {
+    const { send, tap, advance, session } = setup();
+    await send("ZOMEE");
+    await tap("main_menu::pumps");
+    await tap("quiz_q1::wearable");
+    await tap("quiz_q2::heating");
+    await tap("quiz_q3::small");
+    const r = await tap("quiz_q4::less");
+    expect(allText(r.outgoing)).toContain("W1");
+    expect((await session())?.vars.result).toBe("w1");
+
+    expect(await advance(9 * MIN)).toEqual([]);
+    const fired = await advance(2 * MIN);
+    expect(fired).toHaveLength(1);
+    expect(fired[0].outgoing[0].text).toContain("ביצעת רכישה");
+  });
+
+  it("Fit wins with 3 points; typing numbers and labels also works", async () => {
+    const { send } = setup();
+    await send("ZOMEE");
+    await send("1"); // first row of the main menu
+    await send("משאבה לבישה");
+    await send("2"); // separate container -> fit
+    await send("גדולה"); // fit
+    const r = await send("פחות חשוב לי"); // fit
+    expect(allText(r.outgoing)).toContain("Fit");
+  });
+
+  it("cones go straight to Z2", async () => {
+    const { send, tap } = setup();
+    await send("ZOMEE");
+    await tap("main_menu::pumps");
+    const r = await tap("quiz_q1::cones");
+    expect(allText(r.outgoing)).toContain("Z2");
+  });
+
+  it("follow-up is cancelled if she keeps chatting", async () => {
+    const { send, tap, advance } = setup();
+    await send("ZOMEE");
+    await tap("main_menu::pumps");
+    await tap("quiz_q1::cones");
+    await send("תפריט");
+    expect(await advance(15 * MIN)).toEqual([]);
+  });
+
+  it("buttons sent for a 2-option question, list for the main menu", async () => {
+    const { send, tap } = setup();
+    const r1 = await send("ZOMEE");
+    expect(last(r1.outgoing).kind).toBe("list");
+    const r2 = await tap("main_menu::pumps");
+    expect(last(r2.outgoing).kind).toBe("buttons");
+  });
+});
+
+describe("returns flow, handoff and fallbacks", () => {
+  it("collects order number and photo, then hands off and stays silent", async () => {
+    const { send, tap, router, session } = setup();
+    await send("ZOMEE");
+    await tap("main_menu::returns");
+    await tap("returns::start_return");
+    await send("12345");
+    const noPhoto = await send("הנה");
+    expect(noPhoto.outgoing[0].text).toContain("תמונה");
+    const r = await router.handleIncoming("u1", { kind: "image", url: "https://img/1.jpg" }, T0 + 60 * MIN);
+    expect(r.outgoing[0].text).toContain("נציגה");
+    const s = await session();
+    expect(s?.status).toBe("handoff");
+    expect(s?.vars.orderNumber).toBe("12345");
+
+    const silent = await send("יש עדכון?");
+    expect(silent.outgoing).toEqual([]);
+    expect(silent.forHuman).toBe(true);
+
+    await router.releaseHandoff("u1");
+    const back = await send("היי");
+    expect(last(back.outgoing).kind).toBe("list"); // main menu again
+  });
+
+  it("two unmatched replies lead to the 'anything else' node", async () => {
+    const { send } = setup();
+    await send("ZOMEE");
+    const r1 = await send("בלה בלה");
+    expect(r1.outgoing[0].text).toContain("לא הבנתי");
+    const r2 = await send("עוד שטויות");
+    expect(r2.outgoing[0].text).toContain("משהו נוסף");
+  });
+
+  it("an old button from earlier in the chat still works", async () => {
+    const { send, tap } = setup();
+    await send("ZOMEE");
+    await tap("main_menu::coupon");
+    const r = await tap("main_menu::shipping");
+    expect(last(r.outgoing).kind).toBe("buttons");
+    expect(last(r.outgoing).text).toContain("המשלוח");
+  });
+
+  it("session expires after 24h and restarts without a code", async () => {
+    const { send, router } = setup();
+    await send("ZOMEE");
+    const r = await router.handleIncoming("u1", { kind: "text", text: "הי" }, T0 + 25 * 60 * MIN);
+    expect(r.outgoing[0].text).toContain("חלבית");
+  });
+});
+
+describe("giveaway demo", () => {
+  it("stores the name and interpolates it", async () => {
+    const { send, tap } = setup();
+    await send("GIVEAWAY");
+    const r = await send("נועה");
+    expect(r.outgoing[0].text).toContain("נועה, כדי להשתתף");
+    const done = await tap("consent::yes");
+    expect(done.outgoing[0].text).toContain("נועה, נרשמת");
+  });
+});
+
+describe("validator", () => {
+  it("catches WhatsApp limits and broken links", () => {
+    const { issues } = loadBot({
+      id: "bad",
+      name: "bad",
+      entryCodes: ["BAD"],
+      startNode: "q",
+      nodes: {
+        q: {
+          type: "choice",
+          text: "?",
+          display: "buttons",
+          options: [
+            { id: "a", label: "טקסט ארוך מדי בשביל כפתור בוואטסאפ", next: "nowhere" },
+            { id: "b", label: "ב", next: "q" },
+            { id: "c", label: "ג", next: "q" },
+            { id: "d", label: "ד", next: "q" },
+          ],
+        },
+        orphan: { type: "message", text: "x" },
+      },
+    });
+    const msgs = issues.map((i) => i.message).join("\n");
+    expect(msgs).toContain("4 buttons");
+    expect(msgs).toContain("max 20");
+    expect(msgs).toContain('missing node "nowhere"');
+    expect(msgs).toContain("unreachable");
+  });
+});

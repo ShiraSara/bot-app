@@ -1,0 +1,30 @@
+{
+  "id": "giveaway-demo",
+  "name": "דוגמה – בוט הגרלה",
+  "entryCodes": ["GIVEAWAY", "GIVEAWAY-NOA"],
+  "startNode": "welcome",
+  "keywords": {},
+  "nodes": {
+    "welcome": {
+      "type": "message",
+      "text": "הי! 🎉 כיף שהגעת להגרלה שלנו.\nעוד שתי שאלות קצרות ואת בפנים.",
+      "next": "ask_name"
+    },
+    "ask_name": {
+      "type": "input",
+      "text": "איך קוראים לך?",
+      "variable": "name",
+      "next": "consent"
+    },
+    "consent": {
+      "type": "choice",
+      "text": "{{name}}, כדי להשתתף צריך לאשר את תקנון ההגרלה: https://example.com/terms",
+      "options": [
+        { "id": "yes", "label": "מאשרת ✅", "set": { "consent": "yes" }, "next": "done" },
+        { "id": "no", "label": "לא מאשרת", "next": "declined" }
+      ]
+    },
+    "done": { "type": "end", "text": "{{name}}, נרשמת להגרלה! בהצלחה 🍀 הזוכה תעודכן כאן." },
+    "declined": { "type": "end", "text": "אין בעיה. אם תתחרטי, פשוט שלחי GIVEAWAY שוב 😊" }
+  }
+}
