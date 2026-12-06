@@ -13,7 +13,7 @@
     {
       "binding": "DB",
       "database_name": "bot-app-db",
-      "database_id": "REPLACE_WITH_D1_DATABASE_ID"
+      "database_id": "95d1ca8a-6b16-4cbf-900d-533e86e07b2d"
     }
   ],
   // Every minute: send follow-ups that are due ("did you buy?").

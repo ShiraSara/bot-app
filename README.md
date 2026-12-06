@@ -13,7 +13,7 @@
 
 ## הגדרה ב-Cloudflare (פעם אחת)
 
-1. **מסד נתונים:** Storage & Databases → D1 → Create, בשם `bot-app-db`. מעתיקים את ה-Database ID לתוך `wrangler.jsonc` במקום `REPLACE_WITH_D1_DATABASE_ID`. הטבלאות נוצרות לבד בבקשה הראשונה, וגם zomee ובוט ההגרלה נטענים לבד.
+1. **מסד נתונים:** Storage & Databases → D1 → Create, בשם `bot-app-db`. מעתיקים את ה-Database ID לתוך `wrangler.jsonc` (כבר מוגדר). הטבלאות נוצרות לבד בבקשה הראשונה, וגם zomee ובוט ההגרלה נטענים לבד.
 2. **משתנים וסודות:** בפרויקט ה-Worker → Settings → Variables and Secrets:
 
 | שם | סוג | מה זה |
