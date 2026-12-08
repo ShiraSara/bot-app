@@ -218,7 +218,7 @@ export type WhatsAppStatus = {
 };
 
 /** Ask Meta what the token can see: accounts, numbers, and webhook subscriptions. */
-export async function whatsappStatus(env: Env): Promise<WhatsAppStatus> {
+export async function whatsappStatus(env: Env, extraWabaIds: string[] = []): Promise<WhatsAppStatus> {
   const configured = { phoneNumberId: env.WHATSAPP_PHONE_NUMBER_ID ?? null, tokenSet: Boolean(env.WHATSAPP_TOKEN) };
   if (!env.WHATSAPP_TOKEN) return { configured, token: { valid: false, error: "WHATSAPP_TOKEN לא מוגדר" }, accounts: [] };
 
@@ -232,6 +232,17 @@ export async function whatsappStatus(env: Env): Promise<WhatsAppStatus> {
   const wabaIds = new Set<string>();
   for (const g of d.granular_scopes ?? [])
     if (g.scope.startsWith("whatsapp_business")) for (const id of g.target_ids ?? []) wabaIds.add(id);
+  for (const id of extraWabaIds) if (/^\d+$/.test(id)) wabaIds.add(id);
+  if (!wabaIds.size) {
+    // Tokens that cover "all assets" have no target ids: look the accounts up through the business.
+    const biz = await graph<{ data?: { id: string }[] }>(env, "me/businesses?fields=id");
+    for (const b of biz.ok ? (biz.data.data ?? []) : []) {
+      for (const edge of ["owned_whatsapp_business_accounts", "client_whatsapp_business_accounts"]) {
+        const r = await graph<{ data?: { id: string }[] }>(env, `${b.id}/${edge}?fields=id`);
+        for (const w of r.ok ? (r.data.data ?? []) : []) wabaIds.add(w.id);
+      }
+    }
+  }
 
   const accounts: WhatsAppStatus["accounts"] = [];
   for (const id of wabaIds) {

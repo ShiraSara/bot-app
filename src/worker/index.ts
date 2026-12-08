@@ -217,7 +217,7 @@ admin.delete("/bots/:id", async (c) => {
 admin.get("/whatsapp/status", async (c) => {
   const last = await c.env.DB.prepare(`SELECT value FROM meta WHERE key = 'last_webhook_at'`).first<{ value: string }>();
   return c.json({
-    ...(await whatsappStatus(c.env)),
+    ...(await whatsappStatus(c.env, (c.req.query("waba") ?? "").split(",").filter(Boolean))),
     webhookSecured: Boolean(c.env.WHATSAPP_APP_SECRET),
     verifyTokenSet: Boolean(c.env.WHATSAPP_VERIFY_TOKEN),
     displayNumber: c.env.WHATSAPP_DISPLAY_NUMBER ?? null,

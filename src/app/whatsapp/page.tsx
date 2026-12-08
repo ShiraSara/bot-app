@@ -40,18 +40,34 @@ export default function WhatsAppPage() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
   const [copied, setCopied] = useState("");
+  const [waba, setWaba] = useState(() => {
+    try {
+      return localStorage.getItem("wabaId") ?? "";
+    } catch {
+      return "";
+    }
+  });
 
-  const load = useCallback(() => {
+  const load = useCallback((raw: string) => {
     setError("");
-    api<Status>("/whatsapp/status").then(setS).catch((e) => setError(e.message));
+    const id = raw.trim();
+    try {
+      localStorage.setItem("wabaId", id);
+    } catch {
+      /* storage blocked */
+    }
+    api<Status>(`/whatsapp/status${id ? `?waba=${encodeURIComponent(id)}` : ""}`)
+      .then(setS)
+      .catch((e) => setError(e.message));
   }, []);
-  useEffect(load, [load]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => load(waba), [load]);
 
   const subscribe = async (wabaId: string) => {
     setBusy(wabaId);
     try {
       await api("/whatsapp/subscribe", { method: "POST", json: { wabaId } });
-      load();
+      load(waba);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -76,7 +92,7 @@ export default function WhatsAppPage() {
     <div>
       <div className="row between">
         <h1>מצב וואטסאפ</h1>
-        <button className="btn" onClick={load}>
+        <button className="btn" onClick={() => load(waba)}>
           ↻ בדיקה מחדש
         </button>
       </div>
@@ -164,7 +180,22 @@ export default function WhatsAppPage() {
             </div>
           ))}
           {s.token.valid && s.accounts.length === 0 && (
-            <p className="muted">הטוקן תקין אבל לא רואה אף חשבון וואטסאפ. צריך להקצות את חשבון הוואטסאפ למשתמש המערכת (הקצאת נכסים) וליצור טוקן חדש.</p>
+            <div className="card">
+              <h2>לא נמצא חשבון וואטסאפ</h2>
+              <p className="muted">
+                הטוקן תקין אבל Meta לא מחזירה לו אף חשבון. אפשר להזין ידנית את ה-WhatsApp Business Account ID (מופיע ב-Meta Developers ← WhatsApp
+                ← API Setup, מתחת ל-Phone number ID):
+              </p>
+              <div className="row wrap">
+                <input className="ltr" placeholder="WhatsApp Business Account ID" value={waba} onChange={(e) => setWaba(e.target.value)} />
+                <button className="btn primary" onClick={() => load(waba)}>
+                  בדיקה
+                </button>
+              </div>
+              <p className="muted small">
+                הרשאות בטוקן: <span className="ltr">{(s.token.scopes ?? []).join(", ") || "—"}</span>
+              </p>
+            </div>
           )}
           <p className="muted small">
             כדי להחליף את המספר הפעיל: מעתיקים את ה-Phone number ID ומעדכנים ב-Cloudflare את WHATSAPP_PHONE_NUMBER_ID (ואת WHATSAPP_DISPLAY_NUMBER), ואז Deploy.
