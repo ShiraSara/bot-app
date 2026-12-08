@@ -44,6 +44,8 @@ export function Shell({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener("bot-studio-logout", onLogout);
   }, []);
 
+  if (path?.startsWith("/privacy")) return <main className="page">{children}</main>; // public page
+
   if (state === "loading") return <div className="center muted">טוען…</div>;
 
   if (state === "error")
