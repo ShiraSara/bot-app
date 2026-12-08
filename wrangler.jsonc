@@ -4,6 +4,8 @@
   "main": "src/worker/index.ts",
   "compatibility_date": "2026-11-27",
   "compatibility_flags": ["nodejs_compat"],
+  // Keep the variables set in the Cloudflare dashboard (WhatsApp settings) on every deploy.
+  "keep_vars": true,
   "assets": {
     "directory": "./out",
     "binding": "ASSETS",
