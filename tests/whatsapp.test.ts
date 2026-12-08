@@ -27,6 +27,25 @@ describe("WhatsApp webhook parsing", () => {
     expect(parseWebhook(wrap({ id: "5", from: "9725", type: "audio" }))[0].message).toEqual({ kind: "other", type: "audio" });
   });
 
+  it("accepts the dashboard Test payload (no entry wrapper)", () => {
+    const test = {
+      field: "messages",
+      value: {
+        messaging_product: "whatsapp",
+        contacts: [{ profile: { name: "test user name" }, wa_id: "16315551181", user_id: "US.1" }],
+        messages: [{ id: "ABGGFlA5Fpa", timestamp: "1504902988", from: "16315551181", from_user_id: "US.1", type: "text", text: { body: "hi" } }],
+      },
+    };
+    expect(parseWebhook(test)).toEqual([
+      { id: "ABGGFlA5Fpa", from: "16315551181", name: "test user name", at: 1504902988000, message: { kind: "text", text: "hi" } },
+    ]);
+  });
+
+  it("falls back to the user id when there is no phone number", () => {
+    const body = { entry: [{ changes: [{ value: { contacts: [{ user_id: "IL.9", profile: { name: "נ" } }], messages: [{ id: "x", from_user_id: "IL.9", type: "text", text: { body: "a" } }] } }] }] };
+    expect(parseWebhook(body)[0]).toMatchObject({ from: "IL.9", name: "נ" });
+  });
+
   it("ignores status-only webhooks", () => {
     expect(parseWebhook({ entry: [{ changes: [{ value: { statuses: [{ id: "x" }] } }] }] })).toEqual([]);
   });

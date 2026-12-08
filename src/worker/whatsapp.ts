@@ -21,7 +21,9 @@ export type ParsedMessage = { id: string; from: string; name: string | null; at:
 
 type WaMessage = {
   id: string;
-  from: string;
+  from?: string;
+  /** Business-scoped user id; Meta may send it instead of (or with) the phone number. */
+  from_user_id?: string;
   timestamp?: string;
   type: string;
   text?: { body: string };
@@ -30,33 +32,43 @@ type WaMessage = {
   image?: { id: string; caption?: string };
 };
 
+type WaValue = {
+  contacts?: { wa_id?: string; user_id?: string; profile?: { name?: string } }[];
+  messages?: WaMessage[];
+};
+
 type WaWebhook = {
-  entry?: {
-    changes?: {
-      value?: {
-        contacts?: { wa_id: string; profile?: { name?: string } }[];
-        messages?: WaMessage[];
-      };
-    }[];
-  }[];
+  entry?: { changes?: { value?: WaValue }[] }[];
+  /** The "Test" button in the Meta dashboard sends a single change without the entry wrapper. */
+  field?: string;
+  value?: WaValue;
 };
 
 export function parseWebhook(body: unknown): ParsedMessage[] {
+  const b = body as WaWebhook;
+  const values: WaValue[] = [];
+  for (const entry of b.entry ?? []) for (const change of entry.changes ?? []) if (change.value) values.push(change.value);
+  if (b.field === "messages" && b.value) values.push(b.value);
+
   const out: ParsedMessage[] = [];
-  for (const entry of (body as WaWebhook).entry ?? []) {
-    for (const change of entry.changes ?? []) {
-      const v = change.value;
-      if (!v?.messages) continue; // status updates (sent/delivered/read) – ignored for now
-      const names = new Map((v.contacts ?? []).map((c) => [c.wa_id, c.profile?.name ?? null]));
-      for (const m of v.messages) {
-        out.push({
-          id: m.id,
-          from: m.from,
-          name: names.get(m.from) ?? null,
-          at: m.timestamp ? Number(m.timestamp) * 1000 : Date.now(),
-          message: toIncoming(m),
-        });
-      }
+  for (const v of values) {
+    if (!v.messages) continue; // status updates (sent/delivered/read) – ignored for now
+    const names = new Map<string, string | null>();
+    for (const c of v.contacts ?? []) {
+      const name = c.profile?.name ?? null;
+      if (c.wa_id) names.set(c.wa_id, name);
+      if (c.user_id) names.set(c.user_id, name);
+    }
+    for (const m of v.messages) {
+      const from = m.from ?? m.from_user_id;
+      if (!from || !m.id) continue;
+      out.push({
+        id: m.id,
+        from,
+        name: names.get(from) ?? null,
+        at: m.timestamp ? Number(m.timestamp) * 1000 : Date.now(),
+        message: toIncoming(m),
+      });
     }
   }
   return out;
