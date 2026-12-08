@@ -232,3 +232,9 @@ textarea.json { font-family: ui-monospace, Menlo, monospace; font-size: 13px; mi
 table { border-collapse: collapse; width: 100%; font-size: 14px; }
 th, td { text-align: right; padding: 7px 10px; border-bottom: 1px solid var(--border); white-space: nowrap; }
 th { color: var(--muted); font-weight: 500; }
+
+/* WhatsApp status */
+.checks { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 6px; }
+.check { display: flex; gap: 8px; align-items: baseline; }
+.check.ok > span:first-child { color: var(--ok-text); font-weight: 700; }
+.check.bad > span:first-child { color: var(--danger); font-weight: 700; }

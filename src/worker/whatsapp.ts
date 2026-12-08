@@ -176,3 +176,88 @@ export async function fetchMedia(env: Env, mediaId: string): Promise<Response> {
     headers: { "content-type": mime_type ?? "application/octet-stream", "cache-control": "private, max-age=3600" },
   });
 }
+
+// ---------- diagnostics ----------
+
+type GraphResult<T> = { ok: true; data: T } | { ok: false; error: string };
+
+async function graph<T>(env: Env, path: string, init?: RequestInit): Promise<GraphResult<T>> {
+  try {
+    const res = await fetch(`${apiBase(env)}/${path}`, {
+      ...init,
+      headers: { authorization: `Bearer ${env.WHATSAPP_TOKEN}`, ...(init?.headers ?? {}) },
+    });
+    const body = (await res.json().catch(() => ({}))) as T & { error?: { message?: string; code?: number } };
+    if (!res.ok || body.error) return { ok: false, error: body.error?.message ? `${body.error.message} (${body.error.code ?? res.status})` : `HTTP ${res.status}` };
+    return { ok: true, data: body };
+  } catch (e) {
+    return { ok: false, error: (e as Error).message };
+  }
+}
+
+export type WhatsAppStatus = {
+  configured: { phoneNumberId: string | null; tokenSet: boolean };
+  token: { valid: boolean; appId?: string; expiresAt?: number | null; scopes?: string[]; error?: string };
+  accounts: {
+    id: string;
+    name?: string;
+    error?: string;
+    phoneNumbers: {
+      id: string;
+      display_phone_number?: string;
+      verified_name?: string;
+      status?: string;
+      code_verification_status?: string;
+      quality_rating?: string;
+      platform_type?: string;
+      isConfigured: boolean;
+    }[];
+    subscribedApps: { id?: string; name?: string }[];
+    subscribedToThisApp: boolean;
+  }[];
+};
+
+/** Ask Meta what the token can see: accounts, numbers, and webhook subscriptions. */
+export async function whatsappStatus(env: Env): Promise<WhatsAppStatus> {
+  const configured = { phoneNumberId: env.WHATSAPP_PHONE_NUMBER_ID ?? null, tokenSet: Boolean(env.WHATSAPP_TOKEN) };
+  if (!env.WHATSAPP_TOKEN) return { configured, token: { valid: false, error: "WHATSAPP_TOKEN לא מוגדר" }, accounts: [] };
+
+  const dbg = await graph<{
+    data?: { is_valid?: boolean; app_id?: string; expires_at?: number; scopes?: string[]; granular_scopes?: { scope: string; target_ids?: string[] }[] };
+  }>(env, `debug_token?input_token=${encodeURIComponent(env.WHATSAPP_TOKEN)}`);
+  if (!dbg.ok) return { configured, token: { valid: false, error: dbg.error }, accounts: [] };
+  const d = dbg.data.data ?? {};
+  const token = { valid: Boolean(d.is_valid), appId: d.app_id, expiresAt: d.expires_at ? d.expires_at * 1000 : null, scopes: d.scopes };
+
+  const wabaIds = new Set<string>();
+  for (const g of d.granular_scopes ?? [])
+    if (g.scope.startsWith("whatsapp_business")) for (const id of g.target_ids ?? []) wabaIds.add(id);
+
+  const accounts: WhatsAppStatus["accounts"] = [];
+  for (const id of wabaIds) {
+    const [info, numbers, subs] = await Promise.all([
+      graph<{ name?: string }>(env, `${id}?fields=name`),
+      graph<{ data?: Omit<WhatsAppStatus["accounts"][number]["phoneNumbers"][number], "isConfigured">[] }>(
+        env,
+        `${id}/phone_numbers?fields=id,display_phone_number,verified_name,status,code_verification_status,quality_rating,platform_type`,
+      ),
+      graph<{ data?: { whatsapp_business_api_data?: { id?: string; name?: string } }[] }>(env, `${id}/subscribed_apps`),
+    ]);
+    const subscribedApps = subs.ok ? (subs.data.data ?? []).map((s) => s.whatsapp_business_api_data ?? {}) : [];
+    accounts.push({
+      id,
+      name: info.ok ? info.data.name : undefined,
+      error: [info, numbers, subs].filter((r) => !r.ok).map((r) => (r as { error: string }).error).join("; ") || undefined,
+      phoneNumbers: numbers.ok ? (numbers.data.data ?? []).map((n) => ({ ...n, isConfigured: n.id === env.WHATSAPP_PHONE_NUMBER_ID })) : [],
+      subscribedApps,
+      subscribedToThisApp: subscribedApps.some((a) => a.id === token.appId),
+    });
+  }
+  return { configured, token, accounts };
+}
+
+/** Subscribe our app to a WhatsApp Business Account, so its messages reach the webhook. */
+export async function subscribeApp(env: Env, wabaId: string): Promise<GraphResult<{ success?: boolean }>> {
+  if (!/^\d+$/.test(wabaId)) return { ok: false, error: "bad account id" };
+  return graph<{ success?: boolean }>(env, `${wabaId}/subscribed_apps`, { method: "POST" });
+}

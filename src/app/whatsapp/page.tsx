@@ -1,0 +1,176 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { api } from "@/lib/api";
+
+type Status = {
+  configured: { phoneNumberId: string | null; tokenSet: boolean };
+  token: { valid: boolean; appId?: string; expiresAt?: number | null; scopes?: string[]; error?: string };
+  accounts: {
+    id: string;
+    name?: string;
+    error?: string;
+    phoneNumbers: {
+      id: string;
+      display_phone_number?: string;
+      verified_name?: string;
+      status?: string;
+      code_verification_status?: string;
+      quality_rating?: string;
+      platform_type?: string;
+      isConfigured: boolean;
+    }[];
+    subscribedApps: { id?: string; name?: string }[];
+    subscribedToThisApp: boolean;
+  }[];
+  webhookSecured: boolean;
+  verifyTokenSet: boolean;
+  displayNumber: string | null;
+  lastWebhookAt: number | null;
+};
+
+const Check = ({ ok, children }: { ok: boolean; children: React.ReactNode }) => (
+  <li className={ok ? "check ok" : "check bad"}>
+    <span>{ok ? "✓" : "✗"}</span> <span>{children}</span>
+  </li>
+);
+
+export default function WhatsAppPage() {
+  const [s, setS] = useState<Status | null>(null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState("");
+  const [copied, setCopied] = useState("");
+
+  const load = useCallback(() => {
+    setError("");
+    api<Status>("/whatsapp/status").then(setS).catch((e) => setError(e.message));
+  }, []);
+  useEffect(load, [load]);
+
+  const subscribe = async (wabaId: string) => {
+    setBusy(wabaId);
+    try {
+      await api("/whatsapp/subscribe", { method: "POST", json: { wabaId } });
+      load();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const copy = async (t: string) => {
+    try {
+      await navigator.clipboard.writeText(t);
+      setCopied(t);
+      setTimeout(() => setCopied(""), 1500);
+    } catch {
+      /* clipboard blocked */
+    }
+  };
+
+  const allNumbers = s?.accounts.flatMap((a) => a.phoneNumbers) ?? [];
+  const configuredFound = allNumbers.some((n) => n.isConfigured);
+
+  return (
+    <div>
+      <div className="row between">
+        <h1>מצב וואטסאפ</h1>
+        <button className="btn" onClick={load}>
+          ↻ בדיקה מחדש
+        </button>
+      </div>
+      {error && <p className="error">{error}</p>}
+      {!s && !error && <p className="muted">בודק מול Meta…</p>}
+
+      {s && (
+        <>
+          <div className="card">
+            <h2>בדיקות</h2>
+            <ul className="checks">
+              <Check ok={s.configured.tokenSet && s.token.valid}>
+                טוקן {s.token.valid ? "תקין" : `לא תקין${s.token.error ? `: ${s.token.error}` : ""}`}
+                {s.token.valid && (
+                  <span className="muted small">
+                    {" "}
+                    · {s.token.expiresAt ? `פג ב-${new Date(s.token.expiresAt).toLocaleDateString("he-IL")}` : "קבוע"}
+                  </span>
+                )}
+              </Check>
+              <Check ok={s.webhookSecured}>WHATSAPP_APP_SECRET מוגדר</Check>
+              <Check ok={s.verifyTokenSet}>WHATSAPP_VERIFY_TOKEN מוגדר</Check>
+              <Check ok={configuredFound}>
+                WHATSAPP_PHONE_NUMBER_ID {s.configured.phoneNumberId ? <span className="ltr">({s.configured.phoneNumberId})</span> : "לא מוגדר"}
+                {s.configured.phoneNumberId && !configuredFound && s.token.valid && " – לא נמצא בחשבונות שהטוקן רואה"}
+              </Check>
+              <Check ok={!!s.displayNumber}>WHATSAPP_DISPLAY_NUMBER {s.displayNumber && <span className="ltr">({s.displayNumber})</span>}</Check>
+              <Check ok={!!s.lastWebhookAt}>
+                הודעה אחרונה מ-Meta: {s.lastWebhookAt ? new Date(s.lastWebhookAt).toLocaleString("he-IL") : "עוד לא הגיעה"}
+              </Check>
+            </ul>
+          </div>
+
+          {s.accounts.map((a) => (
+            <div key={a.id} className="card">
+              <div className="row between wrap">
+                <h2>
+                  {a.name ?? "חשבון וואטסאפ"} <span className="muted small ltr">{a.id}</span>
+                </h2>
+                {a.subscribedToThisApp ? (
+                  <span className="badge ok">מחובר לקבלת הודעות</span>
+                ) : (
+                  <button className="btn primary" disabled={busy === a.id} onClick={() => subscribe(a.id)}>
+                    {busy === a.id ? "מחבר…" : "חיבור לקבלת הודעות"}
+                  </button>
+                )}
+              </div>
+              {!a.subscribedToThisApp && (
+                <p className="muted small">הודעות למספרים בחשבון הזה לא יגיעו לבוט עד שמחברים. (כפתור ה-Test של Meta עובד גם בלי זה.)</p>
+              )}
+              {a.error && <p className="error small">{a.error}</p>}
+              <div className="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>מספר</th>
+                      <th>שם</th>
+                      <th>Phone number ID</th>
+                      <th>סטטוס</th>
+                      <th>איכות</th>
+                      <th />
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {a.phoneNumbers.map((n) => (
+                      <tr key={n.id}>
+                        <td className="ltr">{n.display_phone_number}</td>
+                        <td>{n.verified_name}</td>
+                        <td className="ltr">
+                          {n.id}{" "}
+                          <button className="btn ghost" onClick={() => copy(n.id)}>
+                            {copied === n.id ? "✓" : "העתקה"}
+                          </button>
+                        </td>
+                        <td className="ltr small">
+                          {[n.status, n.platform_type, n.code_verification_status].filter(Boolean).join(" · ")}
+                        </td>
+                        <td>{n.quality_rating}</td>
+                        <td>{n.isConfigured ? <span className="badge ok">בשימוש</span> : null}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          ))}
+          {s.token.valid && s.accounts.length === 0 && (
+            <p className="muted">הטוקן תקין אבל לא רואה אף חשבון וואטסאפ. צריך להקצות את חשבון הוואטסאפ למשתמש המערכת (הקצאת נכסים) וליצור טוקן חדש.</p>
+          )}
+          <p className="muted small">
+            כדי להחליף את המספר הפעיל: מעתיקים את ה-Phone number ID ומעדכנים ב-Cloudflare את WHATSAPP_PHONE_NUMBER_ID (ואת WHATSAPP_DISPLAY_NUMBER), ואז Deploy.
+          </p>
+        </>
+      )}
+    </div>
+  );
+}

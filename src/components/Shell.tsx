@@ -13,6 +13,7 @@ const NAV = [
   { href: "/inbox", label: "שיחות" },
   { href: "/analytics", label: "נתונים" },
   { href: "/simulator", label: "סימולטור" },
+  { href: "/whatsapp", label: "וואטסאפ" },
 ];
 
 export function Shell({ children }: { children: React.ReactNode }) {

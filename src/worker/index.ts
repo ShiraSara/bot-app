@@ -12,6 +12,8 @@ import {
   fetchMedia,
   isWhatsAppConfigured,
   parseWebhook,
+  subscribeApp,
+  whatsappStatus,
   sendMessages,
   timingSafeEqual,
   verifySignature,
@@ -71,6 +73,12 @@ app.post("/api/whatsapp/webhook", async (c) => {
   } catch {
     return c.text("bad json", 400);
   }
+  // Remember when Meta last reached us (shown on the WhatsApp status page).
+  c.executionCtx.waitUntil(
+    ensureSchema(c.env.DB)
+      .then(() => c.env.DB.prepare(`INSERT OR REPLACE INTO meta (key, value) VALUES ('last_webhook_at', ?)`).bind(String(Date.now())).run())
+      .catch(() => {}),
+  );
   // Answer Meta right away; the work continues in the background.
   c.executionCtx.waitUntil(handleWebhook(c.env, parseWebhook(body)).catch((e) => console.error("webhook failed", e)));
   return c.text("ok");
@@ -202,6 +210,25 @@ admin.post("/bots/:id/unpublish", async (c) => {
 admin.delete("/bots/:id", async (c) => {
   await c.env.DB.prepare(`DELETE FROM bots WHERE id = ?`).bind(c.req.param("id")).run();
   return c.json({ ok: true });
+});
+
+// ---- WhatsApp status
+
+admin.get("/whatsapp/status", async (c) => {
+  const last = await c.env.DB.prepare(`SELECT value FROM meta WHERE key = 'last_webhook_at'`).first<{ value: string }>();
+  return c.json({
+    ...(await whatsappStatus(c.env)),
+    webhookSecured: Boolean(c.env.WHATSAPP_APP_SECRET),
+    verifyTokenSet: Boolean(c.env.WHATSAPP_VERIFY_TOKEN),
+    displayNumber: c.env.WHATSAPP_DISPLAY_NUMBER ?? null,
+    lastWebhookAt: last ? Number(last.value) : null,
+  });
+});
+
+admin.post("/whatsapp/subscribe", async (c) => {
+  const { wabaId } = await c.req.json<{ wabaId: string }>();
+  const r = await subscribeApp(c.env, String(wabaId ?? ""));
+  return r.ok ? c.json({ ok: true }) : c.json({ error: r.error }, 502);
 });
 
 // ---- conversations (inbox)
