@@ -27,7 +27,7 @@
 | `WHATSAPP_PHONE_NUMBER_ID` | Text | ה-Phone number ID מעמוד WhatsApp → API Setup (לא מספר הטלפון) |
 | `WHATSAPP_DISPLAY_NUMBER` | Text | המספר עצמו בפורמט `972501234567`, לקישורי wa.me |
 | `GEMINI_API_KEY` | Secret | (רשות) מפתח Google Gemini, ל"בוט מאפיון" |
-| `GEMINI_MODEL` | Text | (רשות) מודל ג'מיני, ברירת מחדל `gemini-2.5-flash` |
+| `GEMINI_MODEL` | Text | (רשות) מודל ג'מיני, ברירת מחדל `gemini-3.5-flash-lite` |
 
 **גיבוי:** הבוטים נשמרים במסד הנתונים, לא בגיט. בעמוד "בוטים" יש כפתור **⬇ גיבוי** שמוריד קובץ עם כל הבוטים, ו-**⬆ ייבוא** לשחזור (הבוטים חוזרים כטיוטה ומפרסמים אותם מחדש).
 

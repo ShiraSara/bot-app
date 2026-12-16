@@ -55,8 +55,26 @@ type GeminiResponse = {
   error?: { message?: string };
 };
 
+export const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
+
+/** "... no longer available ... use models/gemini-x for ..." -> "gemini-x" */
+export function suggestedModel(message: string): string | null {
+  if (!/no longer available|not found|deprecated|not supported/i.test(message)) return null;
+  return message.match(/use\s+models\/([a-z0-9.\-]+)/i)?.[1] ?? null;
+}
+
 async function callGemini(env: GeminiEnv, contents: { role: "user" | "model"; parts: { text: string }[] }[]): Promise<string> {
-  const model = env.GEMINI_MODEL || "gemini-2.5-flash";
+  try {
+    return await callGeminiModel(env, env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL, contents);
+  } catch (e) {
+    // Google retires models from time to time and names the replacement in the error: follow it once.
+    const next = suggestedModel((e as Error).message);
+    if (!next) throw e;
+    return callGeminiModel(env, next, contents);
+  }
+}
+
+async function callGeminiModel(env: GeminiEnv, model: string, contents: { role: "user" | "model"; parts: { text: string }[] }[]): Promise<string> {
   const base = env.GEMINI_API_BASE || "https://generativelanguage.googleapis.com";
   const res = await fetch(`${base}/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
     method: "POST",

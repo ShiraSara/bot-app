@@ -23,7 +23,7 @@ export interface Env {
   ALLOW_UNSIGNED_WEBHOOKS?: string;
   /** Google Gemini key for "build a bot from a spec". Optional. */
   GEMINI_API_KEY?: string;
-  /** Gemini model, default gemini-2.5-flash. */
+  /** Gemini model, default gemini-3.5-flash-lite. */
   GEMINI_MODEL?: string;
   GEMINI_API_BASE?: string;
   /** Reply to people who write without an entry code and aren't in any bot. */
