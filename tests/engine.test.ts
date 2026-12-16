@@ -216,3 +216,38 @@ describe("robustness after a bot is edited", () => {
     expect((await session())?.vars.result).toBe("z2");
   });
 });
+
+describe("main bot", () => {
+  function withMain() {
+    const store = new MemoryStore();
+    const router = new Router({ ...platformConfig(), defaultBotId: "zomee" }, store);
+    return { store, router };
+  }
+
+  it("answers someone who writes without a code", async () => {
+    const { router } = withMain();
+    const r = await router.handleIncoming("u9", { kind: "text", text: "היי" }, T0);
+    expect(r.botId).toBe("zomee");
+    expect(r.outgoing[0].text).toContain("חלבית");
+  });
+
+  it("entry codes of other bots still win", async () => {
+    const { router } = withMain();
+    const r = await router.handleIncoming("u9", { kind: "text", text: "GIVEAWAY" }, T0);
+    expect(r.botId).toBe("giveaway-demo");
+  });
+
+  it("an expired session without a code goes back to the main bot", async () => {
+    const { router } = withMain();
+    await router.handleIncoming("u9", { kind: "text", text: "GIVEAWAY" }, T0);
+    const r = await router.handleIncoming("u9", { kind: "text", text: "הי" }, T0 + 25 * 60 * MIN);
+    expect(r.botId).toBe("zomee");
+  });
+
+  it("a main bot that is not published is ignored", async () => {
+    const store = new MemoryStore();
+    const router = new Router({ ...platformConfig(), defaultBotId: "nope" }, store);
+    const r = await router.handleIncoming("u9", { kind: "text", text: "היי" }, T0);
+    expect(r.botId).toBeNull();
+  });
+});

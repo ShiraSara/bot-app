@@ -76,6 +76,14 @@ export default function BotsPage() {
   const [busy, setBusy] = useState(false);
   const [dup, setDup] = useState<{ from: BotSummary; ident: Identity } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const [mainId, setMainId] = useState<string | null>(null);
+  useEffect(() => setMainId(config?.defaultBotId ?? null), [config?.defaultBotId]);
+
+  const setMain = (botId: string | null) =>
+    run(async () => {
+      const r = await api<{ defaultBotId: string | null }>("/default-bot", { method: "POST", json: { botId } });
+      setMainId(r.defaultBotId);
+    });
 
   const load = () => api<BotSummary[]>("/bots").then(setBots).catch((e) => setError(e.message));
   useEffect(() => {
@@ -224,6 +232,28 @@ export default function BotsPage() {
         </form>
       )}
 
+      {bots && (
+        <div className={`card main-bot ${mainId ? "" : "warn"}`}>
+          {mainId && bots.some((b) => b.id === mainId && b.published) ? (
+            <>
+              <strong>★ בוט ראשי: {bots.find((b) => b.id === mainId)?.name}</strong>
+              <span className="muted">
+                {" "}
+                – עונה לכל מי שכותבת למספר בלי קוד. קודי כניסה של בוטים אחרים עדיין מעבירים אליהם (למשל קמפיין של משפיענית).
+              </span>
+            </>
+          ) : (
+            <>
+              <strong>אין בוט ראשי.</strong>
+              <span className="muted">
+                {" "}
+                מי שכותבת בלי קוד מקבלת הודעה &quot;לא זיהינו מאיזה קמפיין הגעת&quot;. לוחצים &quot;★ להפוך לבוט ראשי&quot; על בוט שבאוויר.
+              </span>
+            </>
+          )}
+        </div>
+      )}
+
       {error && <p className="error">{error}</p>}
       {notice && <p className="notice ok">{notice}</p>}
       {!bots && !error && <p className="muted">טוען…</p>}
@@ -234,7 +264,10 @@ export default function BotsPage() {
           <div key={b.id} className="card bot-card">
             <Link href={`/bots/edit?id=${encodeURIComponent(b.id)}`} className="bot-card-link">
               <div className="row between">
-                <strong>{b.name}</strong>
+                <strong>
+                  {b.id === mainId && <span title="בוט ראשי">★ </span>}
+                  {b.name}
+                </strong>
                 {b.published ? (
                   <span className="badge ok">{b.hasUnpublishedChanges ? "באוויר · יש שינויים" : "באוויר"}</span>
                 ) : (
@@ -262,6 +295,17 @@ export default function BotsPage() {
               >
                 ⧉ שכפול
               </button>
+              {b.id === mainId ? (
+                <button className="btn ghost small" onClick={() => setMain(null)} disabled={busy}>
+                  ☆ להפסיק להיות ראשי
+                </button>
+              ) : (
+                b.published && (
+                  <button className="btn ghost small" onClick={() => setMain(b.id)} disabled={busy}>
+                    ★ להפוך לבוט ראשי
+                  </button>
+                )
+              )}
             </div>
           </div>
         ))}

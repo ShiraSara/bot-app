@@ -65,5 +65,6 @@ export type Config = {
   webhookSecured: boolean;
   displayNumber: string | null;
   aiEnabled: boolean;
+  defaultBotId: string | null;
   templates: { id: string; name: string; description: string }[];
 };

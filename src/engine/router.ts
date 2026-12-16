@@ -9,12 +9,15 @@ import { handleMessage, newSession, runDueFollowUps, start } from "./engine";
  * - A message containing a bot's entry code (wa.me/...?text=ZOMEE) starts that bot,
  *   even if the user is in the middle of another one.
  * - Otherwise the message continues the user's current bot.
- * - A user with no session (or an expired one with no code) gets the default reply.
+ * - A user with no session gets the main bot (if one is set), otherwise the default reply.
+ * - An expired session without a code restarts the main bot, or the user's last bot if there is no main bot.
  */
 export type PlatformConfig = {
   bots: Bot[];
-  /** Sent to someone who writes without a code and isn't in any bot. */
+  /** Sent to someone who writes without a code and isn't in any bot (when there is no main bot). */
   defaultReply: string;
+  /** The main bot: answers anyone who writes without an entry code. */
+  defaultBotId?: string | null;
 };
 
 export function findBotByCode(bots: Bot[], text: string): { bot: Bot; code: string } | null {
@@ -56,6 +59,10 @@ export class Router {
     return this.config.bots.find((b) => b.id === id);
   }
 
+  get defaultBot(): Bot | undefined {
+    return this.config.defaultBotId ? this.bot(this.config.defaultBotId) : undefined;
+  }
+
   async handleIncoming(contactId: string, msg: Incoming, now = Date.now()): Promise<RouteResult> {
     await this.store.appendTranscript(contactId, [{ at: now, from: "user", message: msg }]);
 
@@ -70,6 +77,8 @@ export class Router {
 
     const bot = session ? this.bot(session.botId) : undefined;
     if (!session || !bot) {
+      const main = this.defaultBot;
+      if (main) return this.commit(main, start(main, newSession(main, contactId, null, now), now), now);
       return this.reply(contactId, null, [{ kind: "text", text: this.config.defaultReply }], now);
     }
 
@@ -81,6 +90,8 @@ export class Router {
 
     const expired = now - session.lastActivityAt > bot.sessionTimeoutHours * 3_600_000;
     if (expired || session.status === "ended") {
+      const main = this.defaultBot;
+      if (expired && main && main.id !== bot.id) return this.commit(main, start(main, newSession(main, contactId, null, now), now), now);
       const fresh = newSession(bot, contactId, session.source, now);
       return this.commit(bot, start(bot, fresh, now), now);
     }

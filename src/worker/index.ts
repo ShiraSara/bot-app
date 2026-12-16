@@ -31,7 +31,13 @@ async function makeRouter(env: Env) {
   await ensureSchema(env.DB);
   const store = new D1Store(env.DB);
   const bots = await loadPublishedBots(env.DB);
-  return { store, router: new Router({ bots, defaultReply: env.DEFAULT_REPLY ?? DEFAULT_REPLY }, store) };
+  const defaultBotId = await getDefaultBotId(env.DB);
+  return { store, router: new Router({ bots, defaultReply: env.DEFAULT_REPLY ?? DEFAULT_REPLY, defaultBotId }, store) };
+}
+
+async function getDefaultBotId(db: D1Database): Promise<string | null> {
+  const row = await db.prepare(`SELECT value FROM meta WHERE key = 'default_bot_id'`).first<{ value: string }>();
+  return row?.value || null;
 }
 
 /** Send and record the result in the transcript if it failed. */
@@ -140,15 +146,31 @@ async function requireAdmin(c: Context<App>, next: Next) {
 const admin = new Hono<App>();
 admin.use("*", requireAdmin);
 
-admin.get("/config", (c) =>
-  c.json({
+admin.get("/config", async (c) => {
+  await ensureSchema(c.env.DB);
+  return c.json({
+    defaultBotId: await getDefaultBotId(c.env.DB),
     whatsappConnected: isWhatsAppConfigured(c.env),
     webhookSecured: Boolean(c.env.WHATSAPP_APP_SECRET),
     displayNumber: c.env.WHATSAPP_DISPLAY_NUMBER ?? null,
     aiEnabled: Boolean(c.env.GEMINI_API_KEY),
     templates: templates.map(({ id, name, description }) => ({ id, name, description })),
-  }),
-);
+  });
+});
+
+/** Set (or clear, with botId null) the main bot that answers messages without an entry code. */
+admin.post("/default-bot", async (c) => {
+  const { botId } = await c.req.json<{ botId: string | null }>();
+  if (!botId) {
+    await c.env.DB.prepare(`DELETE FROM meta WHERE key = 'default_bot_id'`).run();
+    return c.json({ ok: true, defaultBotId: null });
+  }
+  const row = await getBotRow(c.env.DB, botId);
+  if (!row) return c.json({ error: "not found" }, 404);
+  if (!row.published) return c.json({ error: "קודם צריך לפרסם את הבוט" }, 400);
+  await c.env.DB.prepare(`INSERT OR REPLACE INTO meta (key, value) VALUES ('default_bot_id', ?)`).bind(botId).run();
+  return c.json({ ok: true, defaultBotId: botId });
+});
 
 function summarize(r: BotRow) {
   const draft = JSON.parse(r.draft) as { entryCodes?: string[] };

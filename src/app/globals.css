@@ -114,6 +114,8 @@ button.chip:hover { border-color: var(--accent); }
 .bot-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
 .bot-card { display: flex; flex-direction: column; gap: 6px; color: var(--text); margin: 0; }
 .bot-card:hover { border-color: var(--accent); }
+.main-bot { border-color: var(--accent); background: var(--accent-soft); }
+.main-bot.warn { border-color: var(--border); background: var(--panel); }
 .bot-card-link { display: flex; flex-direction: column; gap: 6px; color: var(--text); text-decoration: none; }
 .btn.small { padding: 3px 8px; font-size: 13px; }
 .templates { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; margin-bottom: 12px; }
