@@ -29,6 +29,7 @@ type Status = {
   verifyTokenSet: boolean;
   displayNumber: string | null;
   lastWebhookAt: number | null;
+  lastAttempt: { at: number; result: string } | null;
 };
 
 const Check = ({ ok, children }: { ok: boolean; children: React.ReactNode }) => (
@@ -131,6 +132,14 @@ export default function WhatsAppPage() {
               <Check ok={!!s.lastWebhookAt}>
                 הודעה אחרונה מ-Meta: {s.lastWebhookAt ? new Date(s.lastWebhookAt).toLocaleString("he-IL") : "עוד לא הגיעה"}
               </Check>
+              {s.lastAttempt && s.lastAttempt.result !== "ok" && (
+                <Check ok={false}>
+                  ניסיון אחרון מ-Meta ({new Date(s.lastAttempt.at).toLocaleString("he-IL")}) נדחה:{" "}
+                  {s.lastAttempt.result === "bad_signature"
+                    ? "החתימה לא תואמת – ה-WHATSAPP_APP_SECRET ב-Cloudflare לא זהה ל-App secret של האפליקציה ב-Meta (App settings ← Basic)."
+                    : "WHATSAPP_APP_SECRET לא מוגדר."}
+                </Check>
+              )}
             </ul>
           </div>
 

@@ -62,11 +62,27 @@ app.get("/api/whatsapp/webhook", (c) => {
 app.post("/api/whatsapp/webhook", async (c) => {
   const raw = await c.req.text();
   const secret = c.env.WHATSAPP_APP_SECRET;
+  // Remember every attempt and its outcome, so the status page can tell "never reached us" from "rejected".
+  const noteAttempt = (result: string) =>
+    c.executionCtx.waitUntil(
+      ensureSchema(c.env.DB)
+        .then(() =>
+          c.env.DB.prepare(`INSERT OR REPLACE INTO meta (key, value) VALUES ('last_webhook_attempt', ?)`)
+            .bind(JSON.stringify({ at: Date.now(), result }))
+            .run(),
+        )
+        .catch(() => undefined),
+    );
   if (secret) {
-    if (!(await verifySignature(secret, raw, c.req.header("x-hub-signature-256") ?? null))) return c.text("bad signature", 401);
+    if (!(await verifySignature(secret, raw, c.req.header("x-hub-signature-256") ?? null))) {
+      noteAttempt("bad_signature");
+      return c.text("bad signature", 401);
+    }
   } else if (c.env.ALLOW_UNSIGNED_WEBHOOKS !== "true") {
+    noteAttempt("no_secret");
     return c.text("WHATSAPP_APP_SECRET is not configured", 503);
   }
+  noteAttempt("ok");
   let body: unknown;
   try {
     body = JSON.parse(raw);
@@ -216,12 +232,14 @@ admin.delete("/bots/:id", async (c) => {
 
 admin.get("/whatsapp/status", async (c) => {
   const last = await c.env.DB.prepare(`SELECT value FROM meta WHERE key = 'last_webhook_at'`).first<{ value: string }>();
+  const attempt = await c.env.DB.prepare(`SELECT value FROM meta WHERE key = 'last_webhook_attempt'`).first<{ value: string }>();
   return c.json({
     ...(await whatsappStatus(c.env, (c.req.query("waba") ?? "").split(",").filter(Boolean))),
     webhookSecured: Boolean(c.env.WHATSAPP_APP_SECRET),
     verifyTokenSet: Boolean(c.env.WHATSAPP_VERIFY_TOKEN),
     displayNumber: c.env.WHATSAPP_DISPLAY_NUMBER ?? null,
     lastWebhookAt: last ? Number(last.value) : null,
+    lastAttempt: attempt ? (JSON.parse(attempt.value) as { at: number; result: string }) : null,
   });
 });
 
