@@ -1,3 +1,4 @@
+import { quietZomee } from "../bots/patches";
 import type { BotInput } from "../engine/schema";
 import { rawBots } from "../bots/index";
 
@@ -77,6 +78,26 @@ async function migrate(db: D1Database) {
     ]);
   }
   await seedBots(db);
+  await runDataPatches(db);
+}
+
+/** One-time fixes to bots that already live in the database (each runs once, keyed in meta). */
+const DATA_PATCHES: { key: string; botId: string; patch: (def: unknown) => unknown }[] = [
+  { key: "patch_zomee_quiet_v1", botId: "zomee", patch: quietZomee },
+];
+
+async function runDataPatches(db: D1Database) {
+  for (const p of DATA_PATCHES) {
+    if (await db.prepare(`SELECT value FROM meta WHERE key = ?`).bind(p.key).first()) continue;
+    const row = await db.prepare(`SELECT draft, published FROM bots WHERE id = ?`).bind(p.botId).first<{ draft: string; published: string | null }>();
+    const stmts = [db.prepare(`INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)`).bind(p.key, String(Date.now()))];
+    if (row) {
+      const draft = JSON.stringify(p.patch(JSON.parse(row.draft)));
+      const published = row.published === null ? null : JSON.stringify(p.patch(JSON.parse(row.published)));
+      stmts.unshift(db.prepare(`UPDATE bots SET draft = ?, published = ?, updated_at = ? WHERE id = ?`).bind(draft, published, Date.now(), p.botId));
+    }
+    await db.batch(stmts);
+  }
 }
 
 /** First run: load the bots that ship with the code (zomee, giveaway demo), published. */

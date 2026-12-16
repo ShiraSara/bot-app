@@ -3,6 +3,8 @@ import { Router } from "@/engine/router";
 import { MemoryStore } from "@/engine/store";
 import { loadBot } from "@/engine/validate";
 import { platformConfig } from "@/bots";
+import { templates } from "@/bots/templates";
+import { quietZomee } from "@/bots/patches";
 import type { Outgoing } from "@/engine/types";
 
 const T0 = Date.UTC(2026, 10, 29, 10, 0);
@@ -53,7 +55,7 @@ describe("routing on a shared number", () => {
 });
 
 describe("zomee pump quiz", () => {
-  it("W1 path by tapping buttons, then a follow-up after 10 minutes", async () => {
+  it("W1 path by tapping buttons, then stays quiet", async () => {
     const { send, tap, advance, session } = setup();
     await send("ZOMEE");
     await tap("main_menu::pumps");
@@ -62,12 +64,17 @@ describe("zomee pump quiz", () => {
     await tap("quiz_q3::small");
     const r = await tap("quiz_q4::less");
     expect(allText(r.outgoing)).toContain("W1");
+    expect(allText(r.outgoing)).not.toContain("משהו נוסף");
     expect((await session())?.vars.result).toBe("w1");
+    expect(await advance(30 * MIN)).toEqual([]); // no "did you buy?" nudge
+  });
 
-    expect(await advance(9 * MIN)).toEqual([]);
-    const fired = await advance(2 * MIN);
-    expect(fired).toHaveLength(1);
-    expect(fired[0].outgoing[0].text).toContain("ביצעת רכישה");
+  it("writing again after an answer starts over", async () => {
+    const { send, tap } = setup();
+    await send("ZOMEE");
+    await tap("main_menu::coupon");
+    const r = await send("תודה");
+    expect(last(r.outgoing).kind).toBe("list");
   });
 
   it("Fit wins with 3 points; typing numbers and labels also works", async () => {
@@ -249,5 +256,50 @@ describe("main bot", () => {
     const router = new Router({ ...platformConfig(), defaultBotId: "nope" }, store);
     const r = await router.handleIncoming("u9", { kind: "text", text: "היי" }, T0);
     expect(r.botId).toBeNull();
+  });
+});
+
+describe("follow-ups (quiz template)", () => {
+  function quizSetup() {
+    const tpl = templates.find((t) => t.id === "quiz")!;
+    const { bot } = loadBot(tpl.build("q", "Quiz", "QUIZ"));
+    const store = new MemoryStore();
+    const router = new Router({ bots: [bot!], defaultReply: "?" }, store);
+    return { router, store };
+  }
+
+  it("fires once after the delay, and is cancelled if she keeps chatting", async () => {
+    const { router, store } = quizSetup();
+    const bot = router.bots[0];
+    // Walk to the first node that schedules a follow-up.
+    const withFollowUp = Object.entries(bot.nodes).find(([, n]) => n.followUp)!;
+    let now = T0;
+    await router.handleIncoming("a", { kind: "text", text: "QUIZ" }, now);
+    const s = (await store.getSession("a"))!;
+    await store.saveSession({ ...s, followUps: [{ id: "f1", dueAt: now + 10 * MIN, goto: withFollowUp[1].followUp!.goto, cancelOnUserMessage: true }] });
+    expect(await router.tick((now += 9 * MIN))).toEqual([]);
+    expect(await router.tick((now += 2 * MIN))).toHaveLength(1);
+    expect(await router.tick((now += 20 * MIN))).toEqual([]);
+
+    await store.saveSession({ ...(await store.getSession("a"))!, followUps: [{ id: "f1", dueAt: now + 10 * MIN, goto: withFollowUp[1].followUp!.goto, cancelOnUserMessage: true }] });
+    await router.handleIncoming("a", { kind: "text", text: "היי" }, (now += MIN));
+    expect(await router.tick((now += 15 * MIN))).toEqual([]);
+  });
+});
+
+describe("zomee quiet patch", () => {
+  it("removes the nudges from an older definition and keeps everything else", () => {
+    const old = {
+      id: "zomee",
+      nodes: {
+        coupon: { type: "message", text: "קוד", next: "anything_else" },
+        result_w1: { type: "message", text: "W1", next: "anything_else", followUp: { afterMinutes: 10, goto: "followup_purchase" } },
+        other: { type: "message", text: "x", next: "main_menu" },
+      },
+    };
+    const out = quietZomee(old) as typeof old;
+    expect(out.nodes.coupon).toEqual({ type: "message", text: "קוד" });
+    expect(out.nodes.result_w1).toEqual({ type: "message", text: "W1" });
+    expect(out.nodes.other.next).toBe("main_menu");
   });
 });
