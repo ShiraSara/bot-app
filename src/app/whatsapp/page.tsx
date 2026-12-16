@@ -187,12 +187,12 @@ export default function WhatsAppPage() {
               </div>
             </div>
           ))}
-          {s.token.valid && s.accounts.length === 0 && (
+          {s.token.valid && (
             <div className="card">
-              <h2>לא נמצא חשבון וואטסאפ</h2>
+              <h2>{s.accounts.length ? "חשבון וואטסאפ נוסף" : "לא נמצא חשבון וואטסאפ"}</h2>
               <p className="muted">
-                הטוקן תקין אבל Meta לא מחזירה לו אף חשבון. אפשר להזין ידנית את ה-WhatsApp Business Account ID (מופיע ב-Meta Developers ← WhatsApp
-                ← API Setup, מתחת ל-Phone number ID):
+                מזינים את מזהה חשבון הוואטסאפ (WhatsApp Business Account ID) – ב-Business Settings ← חשבונות WhatsApp ← לוחצים על החשבון, המזהה
+                מתחת לשם. אפשר כמה מזהים מופרדים בפסיק.
               </p>
               <div className="row wrap">
                 <input className="ltr" placeholder="WhatsApp Business Account ID" value={waba} onChange={(e) => setWaba(e.target.value)} />
