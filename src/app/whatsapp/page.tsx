@@ -5,6 +5,8 @@ import { api } from "@/lib/api";
 
 type Status = {
   configured: { phoneNumberId: string | null; tokenSet: boolean };
+  phone?: { ok: boolean; display_phone_number?: string; verified_name?: string; status?: string; error?: string };
+  discoveryError?: string;
   token: { valid: boolean; appId?: string; expiresAt?: number | null; scopes?: string[]; error?: string };
   accounts: {
     id: string;
@@ -86,7 +88,7 @@ export default function WhatsAppPage() {
   };
 
   const allNumbers = s?.accounts.flatMap((a) => a.phoneNumbers) ?? [];
-  const configuredFound = allNumbers.some((n) => n.isConfigured);
+  const configuredFound = allNumbers.some((n) => n.isConfigured) || Boolean(s?.phone?.ok);
 
   return (
     <div>
@@ -117,7 +119,13 @@ export default function WhatsAppPage() {
               <Check ok={s.verifyTokenSet}>WHATSAPP_VERIFY_TOKEN מוגדר</Check>
               <Check ok={configuredFound}>
                 WHATSAPP_PHONE_NUMBER_ID {s.configured.phoneNumberId ? <span className="ltr">({s.configured.phoneNumberId})</span> : "לא מוגדר"}
-                {s.configured.phoneNumberId && !configuredFound && s.token.valid && " – לא נמצא בחשבונות שהטוקן רואה"}
+                {s.phone?.ok && (
+                  <span>
+                    {" "}
+                    – <span className="ltr">{s.phone.display_phone_number}</span> · {s.phone.verified_name} · {s.phone.status}
+                  </span>
+                )}
+                {s.phone && !s.phone.ok && <span className="error small"> – Meta: {s.phone.error}</span>}
               </Check>
               <Check ok={!!s.displayNumber}>WHATSAPP_DISPLAY_NUMBER {s.displayNumber && <span className="ltr">({s.displayNumber})</span>}</Check>
               <Check ok={!!s.lastWebhookAt}>
@@ -192,6 +200,7 @@ export default function WhatsAppPage() {
                   בדיקה
                 </button>
               </div>
+              {s.discoveryError && <p className="error small">Meta: {s.discoveryError}</p>}
               <p className="muted small">
                 הרשאות בטוקן: <span className="ltr">{(s.token.scopes ?? []).join(", ") || "—"}</span>
               </p>

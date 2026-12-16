@@ -197,6 +197,9 @@ async function graph<T>(env: Env, path: string, init?: RequestInit): Promise<Gra
 
 export type WhatsAppStatus = {
   configured: { phoneNumberId: string | null; tokenSet: boolean };
+  /** Direct lookup of the configured number: works even when account discovery does not. */
+  phone?: { ok: boolean; display_phone_number?: string; verified_name?: string; status?: string; error?: string };
+  discoveryError?: string;
   token: { valid: boolean; appId?: string; expiresAt?: number | null; scopes?: string[]; error?: string };
   accounts: {
     id: string;
@@ -230,18 +233,29 @@ export async function whatsappStatus(env: Env, extraWabaIds: string[] = []): Pro
   const token = { valid: Boolean(d.is_valid), appId: d.app_id, expiresAt: d.expires_at ? d.expires_at * 1000 : null, scopes: d.scopes };
 
   const wabaIds = new Set<string>();
+  let discoveryError: string | undefined;
   for (const g of d.granular_scopes ?? [])
     if (g.scope.startsWith("whatsapp_business")) for (const id of g.target_ids ?? []) wabaIds.add(id);
   for (const id of extraWabaIds) if (/^\d+$/.test(id)) wabaIds.add(id);
   if (!wabaIds.size) {
     // Tokens that cover "all assets" have no target ids: look the accounts up through the business.
     const biz = await graph<{ data?: { id: string }[] }>(env, "me/businesses?fields=id");
+    if (!biz.ok) discoveryError = biz.error;
     for (const b of biz.ok ? (biz.data.data ?? []) : []) {
       for (const edge of ["owned_whatsapp_business_accounts", "client_whatsapp_business_accounts"]) {
         const r = await graph<{ data?: { id: string }[] }>(env, `${b.id}/${edge}?fields=id`);
         for (const w of r.ok ? (r.data.data ?? []) : []) wabaIds.add(w.id);
       }
     }
+  }
+
+  let phone: WhatsAppStatus["phone"];
+  if (env.WHATSAPP_PHONE_NUMBER_ID) {
+    const r = await graph<{ display_phone_number?: string; verified_name?: string; status?: string }>(
+      env,
+      `${encodeURIComponent(env.WHATSAPP_PHONE_NUMBER_ID)}?fields=display_phone_number,verified_name,status`,
+    );
+    phone = r.ok ? { ok: true, ...r.data } : { ok: false, error: r.error };
   }
 
   const accounts: WhatsAppStatus["accounts"] = [];
@@ -264,7 +278,7 @@ export async function whatsappStatus(env: Env, extraWabaIds: string[] = []): Pro
       subscribedToThisApp: subscribedApps.some((a) => a.id === token.appId),
     });
   }
-  return { configured, token, accounts };
+  return { configured, phone, discoveryError, token, accounts };
 }
 
 /** Subscribe our app to a WhatsApp Business Account, so its messages reach the webhook. */
