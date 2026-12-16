@@ -21,6 +21,11 @@ export interface Env {
   WHATSAPP_API_VERSION?: string;
   /** Local development only: accept webhooks without a signature. */
   ALLOW_UNSIGNED_WEBHOOKS?: string;
+  /** Google Gemini key for "build a bot from a spec". Optional. */
+  GEMINI_API_KEY?: string;
+  /** Gemini model, default gemini-2.5-flash. */
+  GEMINI_MODEL?: string;
+  GEMINI_API_BASE?: string;
   /** Reply to people who write without an entry code and aren't in any bot. */
   DEFAULT_REPLY?: string;
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import { useConfig } from "@/components/Shell";
 
@@ -15,107 +15,255 @@ type BotSummary = {
   hasUnpublishedChanges: boolean;
 };
 
+type Identity = { name: string; id: string; entryCode: string };
+
+/** "סטודיו נועה" -> "" (no latin), "Noa Studio" -> "noa-studio" */
+const slug = (s: string) =>
+  s
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 40);
+
+function IdentityFields({ value, onChange }: { value: Identity; onChange: (v: Identity) => void }) {
+  return (
+    <div className="grid2">
+      <label className="field">
+        <span>שם</span>
+        <input
+          value={value.name}
+          onChange={(e) => onChange({ ...value, name: e.target.value, id: value.id || slug(e.target.value) })}
+          placeholder="למשל: סטודיו נועה – הגרלת חנוכה"
+          required
+        />
+      </label>
+      <label className="field">
+        <span>מזהה (באנגלית)</span>
+        <input
+          value={value.id}
+          onChange={(e) => onChange({ ...value, id: e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, "-") })}
+          placeholder="noa-hanukkah"
+          dir="ltr"
+          required
+        />
+      </label>
+      <label className="field">
+        <span>קוד כניסה ראשון</span>
+        <input
+          value={value.entryCode}
+          onChange={(e) => onChange({ ...value, entryCode: e.target.value.toUpperCase().replace(/\s/g, "") })}
+          placeholder="NOA"
+          dir="ltr"
+          required
+        />
+      </label>
+    </div>
+  );
+}
+
+const empty: Identity = { name: "", id: "", entryCode: "" };
+const goEdit = (id: string) => (window.location.href = `/bots/edit?id=${encodeURIComponent(id)}`);
+
 export default function BotsPage() {
   const config = useConfig();
   const [bots, setBots] = useState<BotSummary[] | null>(null);
   const [error, setError] = useState("");
-  const [creating, setCreating] = useState(false);
-  const [form, setForm] = useState({ name: "", id: "", entryCode: "", template: "menu" });
+  const [notice, setNotice] = useState("");
+  const [mode, setMode] = useState<null | "template" | "ai">(null);
+  const [ident, setIdent] = useState<Identity>(empty);
+  const [template, setTemplate] = useState("menu");
+  const [spec, setSpec] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [dup, setDup] = useState<{ from: BotSummary; ident: Identity } | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
 
   const load = () => api<BotSummary[]>("/bots").then(setBots).catch((e) => setError(e.message));
   useEffect(() => {
     load();
   }, []);
 
-  const create = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const run = async (fn: () => Promise<void>) => {
     setError("");
+    setNotice("");
+    setBusy(true);
     try {
-      const { id } = await api<{ id: string }>("/bots", { method: "POST", json: form });
-      window.location.href = `/bots/edit?id=${encodeURIComponent(id)}`;
-    } catch (err) {
-      setError((err as Error).message);
+      await fn();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
     }
   };
 
+  const create = (e: React.FormEvent) => {
+    e.preventDefault();
+    run(async () => {
+      if (mode === "ai") {
+        const r = await api<{ id: string; issues: { level: string }[] }>("/bots/generate", { method: "POST", json: { ...ident, spec } });
+        goEdit(r.id);
+      } else {
+        const { id } = await api<{ id: string }>("/bots", { method: "POST", json: { ...ident, template } });
+        goEdit(id);
+      }
+    });
+  };
+
+  const duplicate = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!dup) return;
+    run(async () => {
+      const { id } = await api<{ id: string }>(`/bots/${encodeURIComponent(dup.from.id)}/duplicate`, { method: "POST", json: dup.ident });
+      goEdit(id);
+    });
+  };
+
+  const backup = () =>
+    run(async () => {
+      const data = await api<unknown>("/backup");
+      const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `bots-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    });
+
+  const importFile = (file: File) =>
+    run(async () => {
+      const data = JSON.parse(await file.text());
+      const { results } = await api<{ results: { id: string; status: string; error?: string }[] }>("/import", {
+        method: "POST",
+        json: { data },
+      });
+      const ok = results.filter((r) => r.status !== "error");
+      const bad = results.filter((r) => r.status === "error");
+      setNotice(
+        `יובאו ${ok.length} בוטים כטיוטה (${ok.map((r) => r.id).join(", ")}). כדי שיעלו לאוויר – פותחים כל בוט ולוחצים "פרסום".` +
+          (bad.length ? ` נכשלו: ${bad.map((r) => `${r.id} (${r.error})`).join(", ")}` : ""),
+      );
+      load();
+    });
+
   return (
     <div>
-      <div className="row between">
+      <div className="row between wrap">
         <h1>בוטים</h1>
-        <button className="btn primary" onClick={() => setCreating((x) => !x)}>
-          + בוט חדש
-        </button>
+        <div className="row wrap">
+          <button className="btn" onClick={backup} disabled={busy} title="הורדת קובץ עם כל הבוטים">
+            ⬇ גיבוי
+          </button>
+          <button className="btn" onClick={() => fileRef.current?.click()} disabled={busy} title="ייבוא מקובץ גיבוי או JSON של בוט">
+            ⬆ ייבוא
+          </button>
+          <input
+            ref={fileRef}
+            type="file"
+            accept="application/json,.json"
+            hidden
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) importFile(f);
+              e.target.value = "";
+            }}
+          />
+          <button className="btn" onClick={() => setMode(mode === "ai" ? null : "ai")}>
+            ✨ בוט מאפיון
+          </button>
+          <button className="btn primary" onClick={() => setMode(mode === "template" ? null : "template")}>
+            + בוט חדש
+          </button>
+        </div>
       </div>
 
-      {creating && (
+      {mode && (
         <form className="card" onSubmit={create}>
-          <h2>בוט חדש</h2>
-          <div className="grid2">
+          <h2>{mode === "ai" ? "✨ בוט חדש מאפיון" : "בוט חדש מתבנית"}</h2>
+          <IdentityFields value={ident} onChange={setIdent} />
+          {mode === "template" ? (
+            <div className="templates">
+              {config?.templates.map((t) => (
+                <label key={t.id} className={`template ${template === t.id ? "selected" : ""}`}>
+                  <input type="radio" name="template" value={t.id} checked={template === t.id} onChange={() => setTemplate(t.id)} />
+                  <strong>{t.name}</strong>
+                  <span className="muted">{t.description}</span>
+                </label>
+              ))}
+            </div>
+          ) : config?.aiEnabled ? (
             <label className="field">
-              <span>שם</span>
-              <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="למשל: סטודיו נועה – הגרלת חנוכה" required />
+              <span>האפיון – הדביקי את המסמך כמו שהוא: הודעת פתיחה, תפריט, תשובות, שאלון, קישורים</span>
+              <textarea value={spec} onChange={(e) => setSpec(e.target.value)} rows={14} required placeholder="הודעת פתיחה: ...&#10;תפריט ראשי: 1. ... 2. ...&#10;..." />
             </label>
-            <label className="field">
-              <span>מזהה (באנגלית)</span>
-              <input
-                value={form.id}
-                onChange={(e) => setForm({ ...form, id: e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, "-") })}
-                placeholder="noa-hanukkah"
-                dir="ltr"
-                required
-              />
-            </label>
-            <label className="field">
-              <span>קוד כניסה ראשון</span>
-              <input
-                value={form.entryCode}
-                onChange={(e) => setForm({ ...form, entryCode: e.target.value.toUpperCase() })}
-                placeholder="NOA"
-                dir="ltr"
-                required
-              />
-            </label>
+          ) : (
+            <p className="error">
+              כדי להשתמש בזה צריך להוסיף ב-Cloudflare משתנה מסוג Secret בשם GEMINI_API_KEY עם המפתח של ג&apos;מיני, ואז Deploy.
+            </p>
+          )}
+          <div className="row">
+            <button className="btn primary" type="submit" disabled={busy || (mode === "ai" && !config?.aiEnabled)}>
+              {busy ? (mode === "ai" ? "בונה את הבוט… (עד דקה)" : "יוצר…") : mode === "ai" ? "✨ בנייה" : "יצירה"}
+            </button>
+            {mode === "ai" && <span className="muted small">הבוט נוצר כטיוטה – בודקים בסימולטור, מתקנים, ורק אז מפרסמים.</span>}
           </div>
-          <div className="templates">
-            {config?.templates.map((t) => (
-              <label key={t.id} className={`template ${form.template === t.id ? "selected" : ""}`}>
-                <input type="radio" name="template" value={t.id} checked={form.template === t.id} onChange={() => setForm({ ...form, template: t.id })} />
-                <strong>{t.name}</strong>
-                <span className="muted">{t.description}</span>
-              </label>
-            ))}
+        </form>
+      )}
+
+      {dup && (
+        <form className="card" onSubmit={duplicate}>
+          <h2>שכפול של &quot;{dup.from.name}&quot;</h2>
+          <p className="muted">כל הצעדים והטקסטים מועתקים לבוט חדש (כטיוטה). אחר כך משנים מה שצריך ומפרסמים.</p>
+          <IdentityFields value={dup.ident} onChange={(ident) => setDup({ ...dup, ident })} />
+          <div className="row">
+            <button className="btn primary" type="submit" disabled={busy}>
+              {busy ? "משכפל…" : "שכפול"}
+            </button>
+            <button className="btn" type="button" onClick={() => setDup(null)}>
+              ביטול
+            </button>
           </div>
-          <button className="btn primary" type="submit">
-            יצירה
-          </button>
         </form>
       )}
 
       {error && <p className="error">{error}</p>}
+      {notice && <p className="notice ok">{notice}</p>}
       {!bots && !error && <p className="muted">טוען…</p>}
       {bots && bots.length === 0 && <p className="muted">אין בוטים עדיין.</p>}
 
       <div className="bot-grid">
         {bots?.map((b) => (
-          <Link key={b.id} href={`/bots/edit?id=${encodeURIComponent(b.id)}`} className="card bot-card">
-            <div className="row between">
-              <strong>{b.name}</strong>
-              {b.published ? (
-                <span className="badge ok">{b.hasUnpublishedChanges ? "באוויר · יש שינויים" : "באוויר"}</span>
-              ) : (
-                <span className="badge">טיוטה</span>
-              )}
+          <div key={b.id} className="card bot-card">
+            <Link href={`/bots/edit?id=${encodeURIComponent(b.id)}`} className="bot-card-link">
+              <div className="row between">
+                <strong>{b.name}</strong>
+                {b.published ? (
+                  <span className="badge ok">{b.hasUnpublishedChanges ? "באוויר · יש שינויים" : "באוויר"}</span>
+                ) : (
+                  <span className="badge">טיוטה</span>
+                )}
+              </div>
+              <div className="muted ltr">{b.id}</div>
+              <div>
+                {b.entryCodes.map((c) => (
+                  <span key={c} className="chip">
+                    {c}
+                  </span>
+                ))}
+              </div>
+              <div className="muted small">עודכן {new Date(b.updatedAt).toLocaleString("he-IL")}</div>
+            </Link>
+            <div className="row">
+              <button
+                className="btn ghost small"
+                onClick={() => {
+                  setMode(null);
+                  setDup({ from: b, ident: { name: `${b.name} (עותק)`, id: `${b.id}-copy`.slice(0, 40), entryCode: "" } });
+                  window.scrollTo({ top: 0, behavior: "smooth" });
+                }}
+              >
+                ⧉ שכפול
+              </button>
             </div>
-            <div className="muted ltr">{b.id}</div>
-            <div>
-              {b.entryCodes.map((c) => (
-                <span key={c} className="chip">
-                  {c}
-                </span>
-              ))}
-            </div>
-            <div className="muted small">עודכן {new Date(b.updatedAt).toLocaleString("he-IL")}</div>
-          </Link>
+          </div>
         ))}
       </div>
     </div>

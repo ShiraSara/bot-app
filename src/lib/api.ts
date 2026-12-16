@@ -64,5 +64,6 @@ export type Config = {
   whatsappConnected: boolean;
   webhookSecured: boolean;
   displayNumber: string | null;
+  aiEnabled: boolean;
   templates: { id: string; name: string; description: string }[];
 };

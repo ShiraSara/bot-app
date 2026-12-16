@@ -5,6 +5,7 @@ import { loadBot, validatePlatform } from "../engine/validate";
 import type { Outgoing } from "../engine/types";
 import { templates } from "../bots/templates";
 import { ensureSchema } from "./db";
+import { generateBot } from "./ai";
 import { D1Store } from "./d1-store";
 import { getBotRow, loadPublishedBots, type BotRow } from "./bots-repo";
 import type { Env } from "./env";
@@ -144,6 +145,7 @@ admin.get("/config", (c) =>
     whatsappConnected: isWhatsAppConfigured(c.env),
     webhookSecured: Boolean(c.env.WHATSAPP_APP_SECRET),
     displayNumber: c.env.WHATSAPP_DISPLAY_NUMBER ?? null,
+    aiEnabled: Boolean(c.env.GEMINI_API_KEY),
     templates: templates.map(({ id, name, description }) => ({ id, name, description })),
   }),
 );
@@ -180,6 +182,90 @@ admin.post("/bots", async (c) => {
     .bind(id, name.trim(), JSON.stringify(draft), Date.now())
     .run();
   return c.json({ id });
+});
+
+const BOT_ID = /^[a-z0-9-]{2,40}$/;
+const BAD_ID = "מזהה: אותיות באנגלית קטנות, מספרים ומקפים בלבד";
+
+async function insertDraft(env: Env, id: string, name: string, draft: unknown) {
+  await env.DB.prepare(`INSERT INTO bots (id, name, draft, updated_at) VALUES (?, ?, ?, ?)`)
+    .bind(id, name, JSON.stringify(draft), Date.now())
+    .run();
+}
+
+/** Copy a bot (its draft) under a new id, name and entry code. */
+admin.post("/bots/:id/duplicate", async (c) => {
+  const src = await getBotRow(c.env.DB, c.req.param("id"));
+  if (!src) return c.json({ error: "not found" }, 404);
+  const { id, name, entryCode } = await c.req.json<{ id: string; name: string; entryCode: string }>();
+  if (!BOT_ID.test(id ?? "")) return c.json({ error: BAD_ID }, 400);
+  if (!name?.trim() || !entryCode?.trim()) return c.json({ error: "חסר שם או קוד כניסה" }, 400);
+  if (await getBotRow(c.env.DB, id)) return c.json({ error: "כבר קיים בוט עם המזהה הזה" }, 409);
+  const draft = { ...JSON.parse(src.draft), id, name: name.trim(), entryCodes: [entryCode.trim().toUpperCase()] };
+  await insertDraft(c.env, id, name.trim(), draft);
+  return c.json({ id });
+});
+
+/** Everything needed to restore all bots: drafts and what is live. */
+admin.get("/backup", async (c) => {
+  const { results } = await c.env.DB.prepare(`SELECT * FROM bots ORDER BY id`).all<BotRow>();
+  return c.json({
+    kind: "bot-studio-backup",
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    bots: results.map((r) => ({ id: r.id, name: r.name, draft: JSON.parse(r.draft), published: r.published ? JSON.parse(r.published) : null })),
+  });
+});
+
+/**
+ * Restore from a backup file, or import single bot JSONs.
+ * Existing bots get the imported version as their draft (nothing goes live until published),
+ * unless publish=true and the backup has a published version.
+ */
+admin.post("/import", async (c) => {
+  const body = await c.req.json<{ data: unknown; publish?: boolean }>();
+  const data = body.data as { kind?: string; bots?: { id: string; name: string; draft: unknown; published?: unknown }[] } & Record<string, unknown>;
+  const items =
+    data?.kind === "bot-studio-backup" && Array.isArray(data.bots)
+      ? data.bots
+      : Array.isArray(data)
+        ? (data as { id: string; name: string }[]).map((d) => ({ id: d.id, name: d.name, draft: d, published: null }))
+        : [{ id: String(data?.id ?? ""), name: String(data?.name ?? ""), draft: data, published: null }];
+  const results: { id: string; status: "created" | "updated" | "error"; error?: string }[] = [];
+  for (const it of items) {
+    if (!BOT_ID.test(it.id ?? "")) {
+      results.push({ id: String(it.id), status: "error", error: BAD_ID });
+      continue;
+    }
+    const name = (it.name || it.id).trim();
+    const exists = await getBotRow(c.env.DB, it.id);
+    if (exists)
+      await c.env.DB.prepare(`UPDATE bots SET draft = ?, name = ?, updated_at = ? WHERE id = ?`)
+        .bind(JSON.stringify(it.draft), name, Date.now(), it.id)
+        .run();
+    else await insertDraft(c.env, it.id, name, it.draft);
+    if (body.publish && it.published)
+      await c.env.DB.prepare(`UPDATE bots SET published = ?, published_at = ? WHERE id = ?`)
+        .bind(JSON.stringify(it.published), Date.now(), it.id)
+        .run();
+    results.push({ id: it.id, status: exists ? "updated" : "created" });
+  }
+  return c.json({ results });
+});
+
+/** Build a new bot draft from a free-text spec with Gemini. */
+admin.post("/bots/generate", async (c) => {
+  const { spec, id, name, entryCode } = await c.req.json<{ spec: string; id: string; name: string; entryCode: string }>();
+  if (!BOT_ID.test(id ?? "")) return c.json({ error: BAD_ID }, 400);
+  if (!name?.trim() || !entryCode?.trim() || !spec?.trim()) return c.json({ error: "חסר שם, קוד כניסה או אפיון" }, 400);
+  if (await getBotRow(c.env.DB, id)) return c.json({ error: "כבר קיים בוט עם המזהה הזה" }, 409);
+  try {
+    const r = await generateBot(c.env, { spec: spec.slice(0, 40_000), id, name: name.trim(), entryCode: entryCode.trim().toUpperCase() });
+    await insertDraft(c.env, id, name.trim(), r.draft);
+    return c.json({ id, issues: r.issues });
+  } catch (e) {
+    return c.json({ error: (e as Error).message }, 502);
+  }
 });
 
 admin.get("/bots/:id", async (c) => {
