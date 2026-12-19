@@ -5,12 +5,12 @@ export type DraftNode = Draft["nodes"][string];
 export type NodeType = DraftNode["type"];
 
 export const NODE_TYPES: { type: NodeType; label: string; icon: string; help: string }[] = [
-  { type: "message", label: "הודעה", icon: "💬", help: "שולח טקסט וממשיך הלאה" },
-  { type: "choice", label: "שאלה", icon: "🔘", help: "כפתורים או רשימה – כל תשובה מובילה למקום אחר" },
-  { type: "input", label: "איסוף", icon: "✍️", help: "שומר טקסט או תמונה שהלקוחה שולחת" },
-  { type: "scoreResult", label: "תוצאת ניקוד", icon: "🏆", help: "בוחר מוצר לפי הניקוד שנצבר בשאלות" },
-  { type: "handoff", label: "העברה לנציגה", icon: "🙋‍♀️", help: "עוצר את הבוט ומעביר לתיבת השיחות" },
-  { type: "end", label: "סיום", icon: "🏁", help: "מסיים את השיחה" },
+  { type: "message", label: "הודעה", icon: "💬", help: "הבוט שולח הודעה וממשיך לשלב הבא" },
+  { type: "choice", label: "שאלה עם כפתורים", icon: "🔘", help: "הלקוחה בוחרת תשובה מכפתורים או מרשימה – כל תשובה מובילה לשלב אחר" },
+  { type: "input", label: "בקשת פרטים", icon: "✍️", help: "הבוט מבקש משהו (שם, מספר הזמנה, תמונה) ושומר את מה שנשלח" },
+  { type: "scoreResult", label: "תוצאת שאלון", icon: "🏆", help: "בוחר את המוצר שקיבל הכי הרבה נקודות בתשובות" },
+  { type: "handoff", label: "העברה לנציגה", icon: "🙋‍♀️", help: "הבוט נעצר והשיחה עוברת לתיבת \"שיחות\"" },
+  { type: "end", label: "סיום שיחה", icon: "🏁", help: "מסיים את השיחה (אפשר עם הודעה אחרונה)" },
 ];
 
 export const typeInfo = (t: NodeType) => NODE_TYPES.find((n) => n.type === t)!;
@@ -51,8 +51,8 @@ export function targets(node: DraftNode): string[] {
 
 export function referencesTo(draft: Draft, id: string): string[] {
   const where: string[] = [];
-  if (draft.startNode === id) where.push("צומת התחלה");
-  if (draft.fallbackNode === id) where.push("צומת למקרה שלא הבינו");
+  if (draft.startNode === id) where.push("שלב הפתיחה");
+  if (draft.fallbackNode === id) where.push("השלב למקרה שלא הבינו");
   for (const [k, v] of Object.entries(draft.keywords ?? {})) if (v === id) where.push(`מילת מפתח "${k}"`);
   for (const [nid, n] of Object.entries(draft.nodes)) if (nid !== id && targets(n).includes(id)) where.push(nid);
   return where;
@@ -136,4 +136,11 @@ export function layout(draft: Draft) {
   const layers: string[][] = [];
   for (const [id, d] of depth) (layers[d] ??= []).push(id);
   return { layers: layers.filter(Boolean), depth };
+}
+
+/** Short human title for a step: its first line of text, or its id. */
+export function nodeTitle(id: string, n: DraftNode | undefined, max = 42): string {
+  const t = n ? nodeSummary(n).replace(/\{\{\s*([\w.-]+)\s*\}\}/g, "…") : "";
+  if (!t || t === "—") return id;
+  return t.length > max ? `${t.slice(0, max - 1)}…` : t;
 }

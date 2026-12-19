@@ -62,6 +62,9 @@ function IdentityFields({ value, onChange }: { value: Identity; onChange: (v: Id
 }
 
 const empty: Identity = { name: "", id: "", entryCode: "" };
+const AVATAR_COLORS = ["#0e8f7e", "#7c3aed", "#db2777", "#ea580c", "#2563eb", "#16a34a", "#ca8a04"];
+const avatarColor = (id: string) => AVATAR_COLORS[[...id].reduce((a, c) => a + c.charCodeAt(0), 0) % AVATAR_COLORS.length];
+
 const goEdit = (id: string) => (window.location.href = `/bots/edit?id=${encodeURIComponent(id)}`);
 
 export default function BotsPage() {
@@ -154,8 +157,11 @@ export default function BotsPage() {
 
   return (
     <div>
-      <div className="row between wrap">
-        <h1>בוטים</h1>
+      <div className="page-head">
+        <div>
+          <h1>הבוטים שלי</h1>
+          <p className="muted">כל הבוטים רצים על אותו מספר וואטסאפ. קוד הכניסה בהודעה הראשונה קובע לאיזה בוט נכנסים.</p>
+        </div>
         <div className="row wrap">
           <button className="btn" onClick={backup} disabled={busy} title="הורדת קובץ עם כל הבוטים">
             ⬇ גיבוי
@@ -263,18 +269,23 @@ export default function BotsPage() {
         {bots?.map((b) => (
           <div key={b.id} className="card bot-card">
             <Link href={`/bots/edit?id=${encodeURIComponent(b.id)}`} className="bot-card-link">
-              <div className="row between">
-                <strong>
-                  {b.id === mainId && <span title="בוט ראשי">★ </span>}
-                  {b.name}
-                </strong>
+              <div className="row" style={{ alignItems: "flex-start" }}>
+                <span className="bot-avatar" style={{ background: avatarColor(b.id) }}>
+                  {b.name.trim().charAt(0).toUpperCase()}
+                </span>
+                <div className="grow">
+                  <strong className="ellipsis">
+                    {b.id === mainId && <span title="בוט ראשי">★ </span>}
+                    {b.name}
+                  </strong>
+                  <div className="muted small ltr">{b.id}</div>
+                </div>
                 {b.published ? (
-                  <span className="badge ok">{b.hasUnpublishedChanges ? "באוויר · יש שינויים" : "באוויר"}</span>
+                  <span className="badge ok">{b.hasUnpublishedChanges ? "באוויר · יש שינויים" : "● באוויר"}</span>
                 ) : (
                   <span className="badge">טיוטה</span>
                 )}
               </div>
-              <div className="muted ltr">{b.id}</div>
               <div>
                 {b.entryCodes.map((c) => (
                   <span key={c} className="chip">
@@ -284,7 +295,10 @@ export default function BotsPage() {
               </div>
               <div className="muted small">עודכן {new Date(b.updatedAt).toLocaleString("he-IL")}</div>
             </Link>
-            <div className="row">
+            <div className="row bot-card-actions">
+              <Link className="btn ghost small" href={`/bots/edit?id=${encodeURIComponent(b.id)}`}>
+                ✏️ עריכה
+              </Link>
               <button
                 className="btn ghost small"
                 onClick={() => {

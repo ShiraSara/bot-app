@@ -2,10 +2,13 @@
 
 import { LIMITS } from "@/engine/render";
 import type { Issue } from "@/engine/validate";
+import { useEditor } from "./context";
 import {
   type Draft,
   type DraftNode,
+  type NodeType,
   NODE_TYPES,
+  nodeTitle,
   scoresToText,
   textToScores,
   textToVars,
@@ -25,31 +28,74 @@ function Counter({ value, max }: { value: string; max: number }) {
   );
 }
 
-export function TextArea({ label, value, onChange, max, rows = 4, hint }: { label: string; value: string; onChange: (v: string) => void; max?: number; rows?: number; hint?: string }) {
+export function TextArea({ label, value, onChange, max, rows = 4, hint, placeholder }: { label: string; value: string; onChange: (v: string) => void; max?: number; rows?: number; hint?: string; placeholder?: string }) {
   return (
     <label className="field">
       <span>
         {label} {max && <Counter value={value} max={max} />}
       </span>
-      <textarea value={value} rows={rows} onChange={(e) => onChange(e.target.value)} />
+      <textarea value={value} rows={rows} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} />
       {hint && <small className="muted">{hint}</small>}
     </label>
   );
 }
 
-export function NodeSelect({ draft, value, onChange, allowNone, noneLabel = "— סוף המסלול —" }: { draft: Draft; value: string | undefined; onChange: (v: string | undefined) => void; allowNone?: boolean; noneLabel?: string }) {
+const NEW = "__new:";
+
+/** Pick the step a button / message leads to – or create a new one right here. */
+export function NodeSelect({
+  draft,
+  value,
+  onChange,
+  allowNone,
+  noneLabel = "— סוף המסלול —",
+}: {
+  draft: Draft;
+  value: string | undefined;
+  onChange: (v: string | undefined) => void;
+  allowNone?: boolean;
+  noneLabel?: string;
+}) {
+  const editor = useEditor();
   const ids = Object.keys(draft.nodes);
   const missing = value && !ids.includes(value);
+  const exists = value && !missing;
   return (
-    <select value={value ?? ""} onChange={(e) => onChange(e.target.value || undefined)} className={missing || (!value && !allowNone) ? "invalid" : ""}>
-      {(allowNone || !value) && <option value="">{allowNone ? noneLabel : "— בחרי צומת —"}</option>}
-      {missing && <option value={value}>{value} (לא קיים)</option>}
-      {ids.map((id) => (
-        <option key={id} value={id}>
-          {typeInfo(draft.nodes[id].type).icon} {id}
-        </option>
-      ))}
-    </select>
+    <div className="node-select">
+      <select
+        value={value ?? ""}
+        onChange={(e) => {
+          const v = e.target.value;
+          if (v.startsWith(NEW) && editor) onChange(editor.createStep(v.slice(NEW.length) as NodeType));
+          else onChange(v || undefined);
+        }}
+        className={missing || (!value && !allowNone) ? "invalid" : ""}
+      >
+        {(allowNone || !value) && <option value="">{allowNone ? noneLabel : "— לבחור שלב —"}</option>}
+        {missing && <option value={value}>{value} (לא קיים)</option>}
+        {editor && (
+          <optgroup label="➕ שלב חדש">
+            {NODE_TYPES.map((t) => (
+              <option key={t.type} value={NEW + t.type}>
+                ➕ חדש: {t.label}
+              </option>
+            ))}
+          </optgroup>
+        )}
+        <optgroup label="שלבים קיימים">
+          {ids.map((id) => (
+            <option key={id} value={id}>
+              {typeInfo(draft.nodes[id].type).icon} {nodeTitle(id, draft.nodes[id], 36)}
+            </option>
+          ))}
+        </optgroup>
+      </select>
+      {exists && editor && (
+        <button type="button" className="btn ghost go" title="מעבר לשלב הזה" onClick={() => editor.goTo(value)}>
+          ←
+        </button>
+      )}
+    </div>
   );
 }
 
@@ -57,6 +103,37 @@ function choiceMode(n: ChoiceDraft): "buttons" | "list" {
   const d = n.display ?? "auto";
   if (d !== "auto") return d;
   return n.options.length <= LIMITS.maxButtons && n.options.every((o) => o.label.length <= LIMITS.buttonTitle) ? "buttons" : "list";
+}
+
+/** How this step looks in WhatsApp. */
+function StepPreview({ node }: { node: DraftNode }) {
+  const text = "text" in node ? (node.text ?? "") : "";
+  return (
+    <div className="step-preview">
+      <div className="step-preview-label">כך זה ייראה בוואטסאפ</div>
+      {node.type === "scoreResult" ? (
+        <div className="msg system">🏆 כאן הבוט בוחר תוצאה לפי הניקוד ועובר לשלב המתאים (לא נשלחת הודעה)</div>
+      ) : (
+        <>
+          {text ? <div className="msg bot">{text}</div> : node.type === "end" ? <div className="msg system">השיחה מסתיימת בלי הודעה</div> : <div className="msg bot muted">(טקסט ריק)</div>}
+          {node.type === "choice" &&
+            (choiceMode(node) === "buttons" ? (
+              <div className="pv-buttons">
+                {node.options.map((o, i) => (
+                  <span key={i}>{o.label || "…"}</span>
+                ))}
+              </div>
+            ) : (
+              <div className="pv-buttons">
+                <span>☰ {node.listButton || "בחירה"}</span>
+              </div>
+            ))}
+          {node.type === "input" && <div className="msg system">⏳ מחכה ש{node.accept === "image" ? "תשלח תמונה" : "תכתוב תשובה"}</div>}
+          {node.type === "handoff" && <div className="msg system">🙋‍♀️ השיחה עוברת לנציגה בתיבת &quot;שיחות&quot;</div>}
+        </>
+      )}
+    </div>
+  );
 }
 
 export function NodeForm({
@@ -84,20 +161,23 @@ export function NodeForm({
 
   return (
     <div className="node-form">
-      <div className="row between">
-        <h2>
-          {info.icon} {info.label}
-        </h2>
-        <div className="row">
-          <button className="btn" onClick={onDuplicate}>
-            שכפול
-          </button>
-          <button className="btn danger" onClick={onDelete}>
-            מחיקה
-          </button>
+      <div className="node-form-head">
+        <span className={`type-icon t-${node.type}`}>{info.icon}</span>
+        <div className="grow">
+          <div className="muted small">
+            {info.label}
+            {id === draft.startNode && <span className="badge ok tiny">שלב הפתיחה</span>}
+          </div>
+          <h2 className="ellipsis">{nodeTitle(id, node, 60)}</h2>
         </div>
+        <button className="btn ghost" onClick={onDuplicate} title="שכפול השלב">
+          ⧉ שכפול
+        </button>
+        <button className="btn ghost danger" onClick={onDelete} title="מחיקת השלב">
+          🗑 מחיקה
+        </button>
       </div>
-      <p className="muted">{info.help}</p>
+      <p className="muted small help">{info.help}</p>
 
       {issues.length > 0 && (
         <ul className="issues">
@@ -109,99 +189,104 @@ export function NodeForm({
         </ul>
       )}
 
-      <div className="grid2">
-        <label className="field">
-          <span>מזהה הצומת</span>
-          <input
-            key={id}
-            defaultValue={id}
-            dir="ltr"
-            onBlur={(e) => {
-              const v = e.target.value.trim().replace(/\s+/g, "_");
-              if (v && v !== id) onRename(v);
-              else e.target.value = id;
-            }}
-          />
-          <small className="muted">שינוי מעדכן את כל ההפניות אליו</small>
-        </label>
-        <label className="field">
-          <span>סוג</span>
-          <select
-            value={node.type}
-            onChange={(e) => {
-              const t = e.target.value as DraftNode["type"];
-              if (t === node.type) return;
-              const text = "text" in node ? node.text : undefined;
-              const fresh = { ...newNodeOf(t), ...(text && t !== "scoreResult" ? { text } : {}) } as DraftNode;
-              onChange(fresh);
-            }}
-          >
-            {NODE_TYPES.map((t) => (
-              <option key={t.type} value={t.type}>
-                {t.icon} {t.label}
-              </option>
-            ))}
-          </select>
-        </label>
+      <div className="node-form-body">
+        <div className="node-fields">
+          {node.type === "message" && (
+            <>
+              <TextArea label="ההודעה" value={node.text} max={LIMITS.textBody} rows={7} onChange={(text) => set({ text })} hint="אפשר להכניס פרטים שנאספו, למשל {{name}}" />
+              <label className="field">
+                <span>ואחר כך</span>
+                <NodeSelect draft={draft} value={node.next} allowNone onChange={(next) => set({ next })} />
+              </label>
+            </>
+          )}
+
+          {node.type === "choice" && <ChoiceFields node={node} draft={draft} onChange={onChange} />}
+
+          {node.type === "input" && (
+            <>
+              <TextArea label="השאלה" value={node.text} max={LIMITS.textBody} onChange={(text) => set({ text })} />
+              <div className="grid2">
+                <label className="field">
+                  <span>מה מקבלים</span>
+                  <select value={node.accept ?? "text"} onChange={(e) => set({ accept: e.target.value as "text" | "image" })}>
+                    <option value="text">✍️ טקסט</option>
+                    <option value="image">📷 תמונה</option>
+                  </select>
+                </label>
+                <label className="field">
+                  <span>לשמור בשם</span>
+                  <input value={node.variable} dir="ltr" onChange={(e) => set({ variable: e.target.value.replace(/[^\w.-]/g, "") })} />
+                  <small className="muted">ואז אפשר לכתוב {`{{${node.variable || "name"}}}`} בהודעות</small>
+                </label>
+              </div>
+              <TextArea label="אם שלחה משהו אחר (לא חובה)" value={node.retryText ?? ""} rows={2} onChange={(v) => set({ retryText: v || undefined })} />
+              <label className="field">
+                <span>ואחר כך</span>
+                <NodeSelect draft={draft} value={node.next} onChange={(next) => set({ next: next ?? "" })} />
+              </label>
+            </>
+          )}
+
+          {node.type === "scoreResult" && <ScoreFields node={node} draft={draft} onChange={onChange} />}
+
+          {node.type === "handoff" && (
+            <>
+              <TextArea label="הודעה ללקוחה" value={node.text} max={LIMITS.textBody} onChange={(text) => set({ text })} />
+              <TextArea
+                label="סיכום לנציגה (פנימי)"
+                value={node.summary ?? ""}
+                rows={2}
+                onChange={(v) => set({ summary: v || undefined })}
+                hint="מופיע בתיבת השיחות. אפשר פרטים שנאספו: {{orderNumber}}, {{result}}"
+              />
+            </>
+          )}
+
+          {node.type === "end" && <TextArea label="הודעת סיום (לא חובה)" value={node.text ?? ""} onChange={(v) => set({ text: v || undefined })} />}
+        </div>
+        <StepPreview node={node} />
       </div>
 
-      {node.type === "message" && (
-        <>
-          <TextArea label="טקסט" value={node.text} max={LIMITS.textBody} rows={7} onChange={(text) => set({ text })} hint="אפשר להשתמש במשתנים כמו {{name}}" />
+      <details className="advanced" open={!!node.followUp || undefined}>
+        <summary>הגדרות מתקדמות</summary>
+        <div className="grid2">
           <label className="field">
-            <span>ואחר כך</span>
-            <NodeSelect draft={draft} value={node.next} allowNone onChange={(next) => set({ next })} />
+            <span>מזהה השלב</span>
+            <input
+              key={id}
+              defaultValue={id}
+              dir="ltr"
+              onBlur={(e) => {
+                const v = e.target.value.trim().replace(/\s+/g, "_");
+                if (v && v !== id) onRename(v);
+                else e.target.value = id;
+              }}
+            />
+            <small className="muted">שינוי מעדכן את כל הקישורים אליו</small>
           </label>
-        </>
-      )}
-
-      {node.type === "choice" && <ChoiceFields node={node} draft={draft} onChange={onChange} />}
-
-      {node.type === "input" && (
-        <>
-          <TextArea label="השאלה" value={node.text} max={LIMITS.textBody} onChange={(text) => set({ text })} />
-          <div className="grid2">
-            <label className="field">
-              <span>שם המשתנה</span>
-              <input value={node.variable} dir="ltr" onChange={(e) => set({ variable: e.target.value.replace(/[^\w.-]/g, "") })} />
-              <small className="muted">ואז אפשר לכתוב {`{{${node.variable || "name"}}}`} בטקסטים</small>
-            </label>
-            <label className="field">
-              <span>מה מקבלים</span>
-              <select value={node.accept ?? "text"} onChange={(e) => set({ accept: e.target.value as "text" | "image" })}>
-                <option value="text">טקסט</option>
-                <option value="image">תמונה</option>
-              </select>
-            </label>
-          </div>
-          <TextArea label="הודעה אם שלחו משהו אחר (לא חובה)" value={node.retryText ?? ""} rows={2} onChange={(v) => set({ retryText: v || undefined })} />
           <label className="field">
-            <span>ואחר כך</span>
-            <NodeSelect draft={draft} value={node.next} onChange={(next) => set({ next: next ?? "" })} />
+            <span>סוג השלב</span>
+            <select
+              value={node.type}
+              onChange={(e) => {
+                const t = e.target.value as DraftNode["type"];
+                if (t === node.type) return;
+                const text = "text" in node ? node.text : undefined;
+                onChange({ ...newNodeOf(t), ...(text && t !== "scoreResult" ? { text } : {}) } as DraftNode);
+              }}
+            >
+              {NODE_TYPES.map((t) => (
+                <option key={t.type} value={t.type}>
+                  {t.icon} {t.label}
+                </option>
+              ))}
+            </select>
           </label>
-        </>
-      )}
-
-      {node.type === "scoreResult" && <ScoreFields node={node} draft={draft} onChange={onChange} />}
-
-      {node.type === "handoff" && (
-        <>
-          <TextArea label="הודעה ללקוחה" value={node.text} max={LIMITS.textBody} onChange={(text) => set({ text })} />
-          <TextArea
-            label="סיכום לנציגה (פנימי)"
-            value={node.summary ?? ""}
-            rows={2}
-            onChange={(v) => set({ summary: v || undefined })}
-            hint="מופיע בתיבת השיחות. אפשר משתנים: {{orderNumber}}, {{result}}"
-          />
-        </>
-      )}
-
-      {node.type === "end" && <TextArea label="הודעת סיום (לא חובה)" value={node.text ?? ""} onChange={(v) => set({ text: v || undefined })} />}
-
-      <FollowUpFields node={node} draft={draft} onChange={onChange} />
-
-      <TextArea label="הערה פנימית (לא נשלחת)" value={node.note ?? ""} rows={2} onChange={(v) => set({ note: v || undefined })} />
+        </div>
+        <FollowUpFields node={node} draft={draft} onChange={onChange} />
+        <TextArea label="הערה לעצמי (לא נשלחת)" value={node.note ?? ""} rows={2} onChange={(v) => set({ note: v || undefined })} />
+      </details>
     </div>
   );
 }
@@ -227,8 +312,8 @@ function newNodeOf(t: DraftNode["type"]): DraftNode {
 function ChoiceFields({ node, draft, onChange }: { node: ChoiceDraft; draft: Draft; onChange: (n: DraftNode) => void }) {
   const mode = choiceMode(node);
   const labelMax = mode === "buttons" ? LIMITS.buttonTitle : LIMITS.listRowTitle;
-  const setOpt = (i: number, patch: Partial<ChoiceOptionDraft>) =>
-    onChange({ ...node, options: node.options.map((o, k) => (k === i ? { ...o, ...patch } : o)) });
+  const usesScores = Object.values(draft.nodes).some((n) => n.type === "scoreResult");
+  const setOpt = (i: number, patch: Partial<ChoiceOptionDraft>) => onChange({ ...node, options: node.options.map((o, k) => (k === i ? { ...o, ...patch } : o)) });
   const move = (i: number, d: number) => {
     const opts = [...node.options];
     const j = i + d;
@@ -239,58 +324,61 @@ function ChoiceFields({ node, draft, onChange }: { node: ChoiceDraft; draft: Dra
   const addOption = () => {
     let n = node.options.length + 1;
     while (node.options.some((o) => o.id === `opt${n}`)) n++;
-    onChange({ ...node, options: [...node.options, { id: `opt${n}`, label: `אפשרות ${n}`, next: "" }] });
+    onChange({ ...node, options: [...node.options, { id: `opt${n}`, label: "", next: "" }] });
   };
+  const max = mode === "buttons" ? LIMITS.maxButtons : LIMITS.maxListRows;
 
   return (
     <>
       <TextArea label="השאלה" value={node.text} max={LIMITS.interactiveBody} onChange={(text) => onChange({ ...node, text })} />
-      <div className="grid2">
-        <label className="field">
-          <span>תצוגה</span>
-          <select value={node.display ?? "auto"} onChange={(e) => onChange({ ...node, display: e.target.value as "auto" | "buttons" | "list" })}>
-            <option value="auto">אוטומטי ({mode === "buttons" ? "כפתורים" : "רשימה"})</option>
-            <option value="buttons">כפתורים (עד 3)</option>
-            <option value="list">רשימה (עד 10)</option>
-          </select>
-        </label>
-        {mode === "list" && (
-          <label className="field">
-            <span>
-              טקסט הכפתור שפותח את הרשימה <Counter value={node.listButton ?? "בחירה"} max={LIMITS.listButton} />
-            </span>
-            <input value={node.listButton ?? "בחירה"} onChange={(e) => onChange({ ...node, listButton: e.target.value })} />
-          </label>
-        )}
+
+      <div className="row between">
+        <h3>
+          תשובות <span className="muted small">({node.options.length}/{max})</span>
+        </h3>
+        <div className="seg" role="group" aria-label="תצוגה">
+          {(["auto", "buttons", "list"] as const).map((d) => (
+            <button key={d} type="button" className={(node.display ?? "auto") === d ? "on" : ""} onClick={() => onChange({ ...node, display: d })}>
+              {d === "auto" ? `אוטומטי (${mode === "buttons" ? "כפתורים" : "רשימה"})` : d === "buttons" ? "כפתורים" : "רשימה"}
+            </button>
+          ))}
+        </div>
       </div>
 
-      <h3>
-        אפשרויות <span className="muted small">({node.options.length}/{mode === "buttons" ? LIMITS.maxButtons : LIMITS.maxListRows})</span>
-      </h3>
       <div className="options">
         {node.options.map((o, i) => (
           <div key={i} className="option">
-            <div className="option-head">
-              <span className="muted">{i + 1}</span>
-              <input className="grow" value={o.label} onChange={(e) => setOpt(i, { label: e.target.value })} placeholder="טקסט הכפתור" />
-              <Counter value={o.label} max={labelMax} />
-              <button className="btn ghost" onClick={() => move(i, -1)} title="למעלה">
-                ↑
-              </button>
-              <button className="btn ghost" onClick={() => move(i, 1)} title="למטה">
-                ↓
-              </button>
-              <button className="btn ghost danger" onClick={() => onChange({ ...node, options: node.options.filter((_, k) => k !== i) })} title="מחיקה">
-                ✕
-              </button>
+            <div className="option-row">
+              <span className="option-num">{i + 1}</span>
+              <div className="option-label">
+                <input value={o.label} onChange={(e) => setOpt(i, { label: e.target.value })} placeholder="מה כתוב על הכפתור" />
+                <Counter value={o.label} max={labelMax} />
+              </div>
+              <div className="option-tools">
+                <button className="btn ghost" onClick={() => move(i, -1)} title="למעלה" disabled={i === 0}>
+                  ↑
+                </button>
+                <button className="btn ghost" onClick={() => move(i, 1)} title="למטה" disabled={i === node.options.length - 1}>
+                  ↓
+                </button>
+                <button className="btn ghost danger" onClick={() => onChange({ ...node, options: node.options.filter((_, k) => k !== i) })} title="מחיקה">
+                  ✕
+                </button>
+              </div>
             </div>
-            <div className="grid3">
-              <label className="field">
-                <span>מוביל ל-</span>
-                <NodeSelect draft={draft} value={o.next || undefined} onChange={(next) => setOpt(i, { next: next ?? "" })} />
-              </label>
-              <label className="field">
-                <span>ניקוד</span>
+            <div className="option-goes">
+              <span className="muted small">↳ מוביל ל:</span>
+              <NodeSelect draft={draft} value={o.next || undefined} onChange={(next) => setOpt(i, { next: next ?? "" })} />
+            </div>
+            {mode === "list" && (
+              <div className="option-desc">
+                <input value={o.description ?? ""} onChange={(e) => setOpt(i, { description: e.target.value || undefined })} placeholder="שורת הסבר מתחת (לא חובה)" />
+                <Counter value={o.description ?? ""} max={LIMITS.listRowDescription} />
+              </div>
+            )}
+            {usesScores && (
+              <label className="field inline">
+                <span>🏆 ניקוד</span>
                 <input
                   key={`s${i}${scoresToText(o.scores)}`}
                   defaultValue={scoresToText(o.scores)}
@@ -299,35 +387,52 @@ function ChoiceFields({ node, draft, onChange }: { node: ChoiceDraft; draft: Dra
                   onBlur={(e) => setOpt(i, { scores: textToScores(e.target.value) })}
                 />
               </label>
-              <label className="field">
-                <span>מזהה</span>
-                <input value={o.id} dir="ltr" onChange={(e) => setOpt(i, { id: e.target.value.replace(/\s/g, "_") })} />
-              </label>
-            </div>
-            {mode === "list" && (
-              <label className="field">
-                <span>
-                  תיאור (לא חובה) <Counter value={o.description ?? ""} max={LIMITS.listRowDescription} />
-                </span>
-                <input value={o.description ?? ""} onChange={(e) => setOpt(i, { description: e.target.value || undefined })} />
-              </label>
             )}
-            <details>
-              <summary className="muted small">שמירת משתנים</summary>
-              <input
-                key={`v${i}${varsToText(o.set)}`}
-                defaultValue={varsToText(o.set)}
-                dir="ltr"
-                placeholder="consent=yes"
-                onBlur={(e) => setOpt(i, { set: textToVars(e.target.value) })}
-              />
+            <details className="option-more">
+              <summary>עוד</summary>
+              <div className="grid2">
+                <label className="field">
+                  <span>מזהה התשובה</span>
+                  <input value={o.id} dir="ltr" onChange={(e) => setOpt(i, { id: e.target.value.replace(/\s/g, "_") })} />
+                </label>
+                <label className="field">
+                  <span>לשמור פרטים</span>
+                  <input
+                    key={`v${i}${varsToText(o.set)}`}
+                    defaultValue={varsToText(o.set)}
+                    dir="ltr"
+                    placeholder="consent=yes"
+                    onBlur={(e) => setOpt(i, { set: textToVars(e.target.value) })}
+                  />
+                </label>
+                {!usesScores && (
+                  <label className="field">
+                    <span>ניקוד</span>
+                    <input
+                      key={`s${i}${scoresToText(o.scores)}`}
+                      defaultValue={scoresToText(o.scores)}
+                      dir="ltr"
+                      placeholder="w1:1"
+                      onBlur={(e) => setOpt(i, { scores: textToScores(e.target.value) })}
+                    />
+                  </label>
+                )}
+              </div>
             </details>
           </div>
         ))}
       </div>
-      <button className="btn" onClick={addOption}>
-        + אפשרות
+      <button className="btn dashed" onClick={addOption} disabled={node.options.length >= LIMITS.maxListRows}>
+        + תשובה
       </button>
+      {mode === "list" && (
+        <label className="field" style={{ marginTop: 12 }}>
+          <span>
+            הכפתור שפותח את הרשימה <Counter value={node.listButton ?? "בחירה"} max={LIMITS.listButton} />
+          </span>
+          <input value={node.listButton ?? "בחירה"} onChange={(e) => onChange({ ...node, listButton: e.target.value })} />
+        </label>
+      )}
     </>
   );
 }
@@ -339,30 +444,30 @@ function ScoreFields({ node, draft, onChange }: { node: Extract<DraftNode, { typ
   const setEntries = (e: [string, string][]) => onChange({ ...node, outcomes: Object.fromEntries(e) });
   return (
     <>
-      <p className="muted small">
-        מוצרים שקיבלו ניקוד בשאלות: {scored.size ? [...scored].join(", ") : "אין עדיין – הוסיפי ניקוד לאפשרויות בשאלות"}
-      </p>
+      <p className="muted small">מוצרים שקיבלו ניקוד בשאלות: {scored.size ? [...scored].join(", ") : "אין עדיין – מוסיפים ניקוד לתשובות בשאלות"}</p>
       {entries.map(([k, v], i) => (
-        <div key={i} className="grid2">
-          <label className="field">
-            <span>מוצר / תוצאה</span>
-            <input value={k} dir="ltr" onChange={(e) => setEntries(entries.map((x, j) => (j === i ? [e.target.value, x[1]] : x)))} />
-          </label>
-          <label className="field">
-            <span>אם זה הניצח, עוברים ל-</span>
-            <div className="row">
-              <NodeSelect draft={draft} value={v || undefined} onChange={(nv) => setEntries(entries.map((x, j) => (j === i ? [x[0], nv ?? ""] : x)))} />
+        <div key={i} className="option">
+          <div className="option-row">
+            <span className="option-num">🏆</span>
+            <div className="option-label">
+              <input value={k} dir="ltr" placeholder="w1" onChange={(e) => setEntries(entries.map((x, j) => (j === i ? [e.target.value, x[1]] : x)))} />
+            </div>
+            <div className="option-tools">
               <button className="btn ghost danger" onClick={() => setEntries(entries.filter((_, j) => j !== i))}>
                 ✕
               </button>
             </div>
-          </label>
+          </div>
+          <div className="option-goes">
+            <span className="muted small">↳ אם זה ניצח:</span>
+            <NodeSelect draft={draft} value={v || undefined} onChange={(nv) => setEntries(entries.map((x, j) => (j === i ? [x[0], nv ?? ""] : x)))} />
+          </div>
         </div>
       ))}
-      <button className="btn" onClick={() => setEntries([...entries, [[...scored].find((s) => !(s in node.outcomes)) ?? `outcome${entries.length + 1}`, ""]])}>
+      <button className="btn dashed" onClick={() => setEntries([...entries, [[...scored].find((s) => !(s in node.outcomes)) ?? `outcome${entries.length + 1}`, ""]])}>
         + תוצאה
       </button>
-      <div className="grid2">
+      <div className="grid2" style={{ marginTop: 12 }}>
         <label className="field">
           <span>בתיקו מנצח</span>
           <select value={node.tieBreaker} onChange={(e) => onChange({ ...node, tieBreaker: e.target.value })}>
@@ -406,11 +511,7 @@ function FollowUpFields({ node, draft, onChange }: { node: DraftNode; draft: Dra
             <NodeSelect draft={draft} value={f.goto || undefined} onChange={(goto) => onChange({ ...node, followUp: { ...f, goto: goto ?? "" } } as DraftNode)} />
           </label>
           <label className="field checkbox">
-            <input
-              type="checkbox"
-              checked={f.cancelOnUserMessage ?? true}
-              onChange={(e) => onChange({ ...node, followUp: { ...f, cancelOnUserMessage: e.target.checked } } as DraftNode)}
-            />
+            <input type="checkbox" checked={f.cancelOnUserMessage ?? true} onChange={(e) => onChange({ ...node, followUp: { ...f, cancelOnUserMessage: e.target.checked } } as DraftNode)} />
             <span>לבטל אם היא כתבה בינתיים</span>
           </label>
         </div>

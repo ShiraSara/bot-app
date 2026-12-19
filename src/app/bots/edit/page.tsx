@@ -12,7 +12,8 @@ import { NodeForm } from "@/components/editor/NodeForm";
 import { BotMap } from "@/components/editor/BotMap";
 import { CampaignLinks } from "@/components/editor/CampaignLinks";
 import { SettingsForm } from "@/components/editor/SettingsForm";
-import { NODE_TYPES, newNode, nodeSummary, referencesTo, renameNode, typeInfo, uniqueId, type Draft, type NodeType } from "@/components/editor/utils";
+import { NODE_TYPES, newNode, nodeSummary, nodeTitle, referencesTo, renameNode, typeInfo, uniqueId, type Draft, type NodeType } from "@/components/editor/utils";
+import { EditorContext, type EditorActions } from "@/components/editor/context";
 
 type BotDetail = {
   id: string;
@@ -25,11 +26,11 @@ type BotDetail = {
 
 type Tab = "nodes" | "map" | "settings" | "links" | "json";
 const TABS: { id: Tab; label: string }[] = [
-  { id: "nodes", label: "צמתים" },
-  { id: "map", label: "מפה" },
-  { id: "settings", label: "הגדרות" },
-  { id: "links", label: "קישורי קמפיין" },
-  { id: "json", label: "JSON" },
+  { id: "nodes", label: "✏️ שלבי השיחה" },
+  { id: "map", label: "🗺️ מפה" },
+  { id: "settings", label: "⚙️ הגדרות" },
+  { id: "links", label: "🔗 קישורים ו-QR" },
+  { id: "json", label: "{ } קוד" },
 ];
 
 export default function EditPage() {
@@ -55,9 +56,12 @@ function Editor() {
   const [jsonText, setJsonText] = useState("");
   const [jsonError, setJsonError] = useState("");
   const [filter, setFilter] = useState("");
+  const [picker, setPicker] = useState(false);
+  const [showSim, setShowSim] = useState(() => typeof window === "undefined" || window.innerWidth >= 1600);
 
-  const setDraft = (d: Draft) => {
-    setDraftState(d);
+  /** Accepts a value or an updater, so several edits in one click (create step + link it) don't overwrite each other. */
+  const setDraft = (d: Draft | ((prev: Draft) => Draft)) => {
+    setDraftState((prev) => (typeof d === "function" ? (prev ? d(prev) : prev) : d));
     setDirty(true);
     setSimStale(true);
   };
@@ -141,14 +145,28 @@ function Editor() {
 
   const addNode = (type: NodeType) => {
     const nid = uniqueId(draft, type);
-    setDraft({ ...draft, nodes: { ...draft.nodes, [nid]: newNode(type) } });
+    setDraft((d) => ({ ...d, nodes: { ...d.nodes, [nid]: newNode(type) } }));
     setSelected(nid);
     setTab("nodes");
+    setPicker(false);
+  };
+
+  const actions: EditorActions = {
+    createStep: (type) => {
+      const nid = uniqueId(draft, type);
+      setDraft((d) => ({ ...d, nodes: { ...d.nodes, [nid]: newNode(type) } }));
+      return nid;
+    },
+    goTo: (nid) => {
+      setSelected(nid);
+      setTab("nodes");
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    },
   };
 
   const deleteNode = (nid: string) => {
     const refs = referencesTo(draft, nid);
-    if (!confirm(refs.length ? `הצומת "${nid}" מוזכר ב: ${refs.join(", ")}.\nלמחוק בכל זאת? ההפניות אליו יסומנו כשגיאה.` : `למחוק את "${nid}"?`)) return;
+    if (!confirm(refs.length ? `השלב "${nid}" מחובר מ: ${refs.join(", ")}.\nלמחוק בכל זאת? ההפניות אליו יסומנו כשגיאה.` : `למחוק את "${nid}"?`)) return;
     const nodes = { ...draft.nodes };
     delete nodes[nid];
     setDraft({ ...draft, nodes });
@@ -157,7 +175,7 @@ function Editor() {
 
   const rename = (from: string, to: string) => {
     if (to in draft.nodes) {
-      alert(`כבר יש צומת בשם "${to}"`);
+      alert(`כבר יש שלב בשם "${to}"`);
       return;
     }
     setDraft(renameNode(draft, from, to));
@@ -167,6 +185,7 @@ function Editor() {
   const nodeIds = Object.keys(draft.nodes).filter((n) => !filter || n.includes(filter) || nodeSummary(draft.nodes[n]).includes(filter));
 
   return (
+    <EditorContext.Provider value={actions}>
     <div className="editor">
       <div className="editor-head">
         <div>
@@ -235,35 +254,45 @@ function Editor() {
         ))}
       </div>
 
-      <div className="editor-body">
+      <button className="btn primary sim-toggle" onClick={() => setShowSim((x) => !x)}>
+        {showSim ? "✕ סגירת הבדיקה" : "▶ לבדוק את הבוט"}
+      </button>
+      <div className={`editor-body ${showSim ? "" : "no-sim"}`}>
         <div className="editor-main">
           {tab === "nodes" && (
             <div className="nodes-layout">
               <aside className="node-list">
-                <input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="חיפוש…" />
-                <select
-                  value=""
-                  onChange={(e) => {
-                    if (e.target.value) addNode(e.target.value as NodeType);
-                  }}
-                >
-                  <option value="">+ צומת חדש…</option>
-                  {NODE_TYPES.map((t) => (
-                    <option key={t.type} value={t.type}>
-                      {t.icon} {t.label}
-                    </option>
-                  ))}
-                </select>
+                <button className="btn primary block-btn" onClick={() => setPicker((x) => !x)}>
+                  + שלב חדש
+                </button>
+                {picker && (
+                  <div className="type-picker">
+                    {NODE_TYPES.map((t) => (
+                      <button key={t.type} onClick={() => addNode(t.type)}>
+                        <span className={`type-icon t-${t.type}`}>{t.icon}</span>
+                        <span>
+                          <strong>{t.label}</strong>
+                          <small>{t.help}</small>
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="🔍 חיפוש שלב…" />
                 <ul>
                   {nodeIds.map((n) => (
                     <li key={n}>
                       <button className={`${selected === n ? "active" : ""} ${errorNodes.has(n) ? "has-error" : ""}`} onClick={() => setSelected(n)}>
-                        <span>
-                          {typeInfo(draft.nodes[n].type).icon} <span className="ltr">{n}</span>
-                          {n === draft.startNode && <span className="badge tiny">התחלה</span>}
-                          {draft.nodes[n].followUp && " ⏰"}
+                        <span className={`type-icon small t-${draft.nodes[n].type}`}>{typeInfo(draft.nodes[n].type).icon}</span>
+                        <span className="step-text">
+                          <span className="step-title">{nodeTitle(n, draft.nodes[n], 60)}</span>
+                          <small className="ltr">
+                            {n}
+                            {draft.nodes[n].followUp && " ⏰"}
+                          </small>
                         </span>
-                        <small>{nodeSummary(draft.nodes[n])}</small>
+                        {n === draft.startNode && <span className="badge ok tiny">פתיחה</span>}
+                        {errorNodes.has(n) && <span className="badge err tiny">!</span>}
                       </button>
                     </li>
                   ))}
@@ -277,7 +306,7 @@ function Editor() {
                     node={draft.nodes[selected]}
                     draft={draft}
                     issues={byNode.get(selected) ?? []}
-                    onChange={(n) => setDraft({ ...draft, nodes: { ...draft.nodes, [selected]: n } })}
+                    onChange={(n) => setDraft((d) => ({ ...d, nodes: { ...d.nodes, [selected]: n } }))}
                     onRename={(to) => rename(selected, to)}
                     onDelete={() => deleteNode(selected)}
                     onDuplicate={() => {
@@ -287,7 +316,7 @@ function Editor() {
                     }}
                   />
                 ) : (
-                  <p className="muted">בחרי צומת מהרשימה</p>
+                  <p className="muted">בוחרים שלב מהרשימה</p>
                 )}
               </section>
             </div>
@@ -335,6 +364,7 @@ function Editor() {
           )}
         </div>
 
+        {showSim && (
         <aside className="editor-sim">
           <div className="row between">
             <h3>תצוגה מקדימה</h3>
@@ -352,7 +382,9 @@ function Editor() {
           {!bot && <p className="error small">יש שגיאות מבניות – תקני כדי להריץ.</p>}
           {simBots && <SimPanel key={simBots.map((b) => JSON.stringify(b)).join()} bots={simBots} autoStartCode={simBots[0].entryCodes[0]} compact />}
         </aside>
+        )}
       </div>
     </div>
+    </EditorContext.Provider>
   );
 }

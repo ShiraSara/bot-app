@@ -9,11 +9,11 @@ const ConfigContext = createContext<Config | null>(null);
 export const useConfig = () => useContext(ConfigContext);
 
 const NAV = [
-  { href: "/", label: "בוטים" },
-  { href: "/inbox", label: "שיחות" },
-  { href: "/analytics", label: "נתונים" },
-  { href: "/simulator", label: "סימולטור" },
-  { href: "/whatsapp", label: "וואטסאפ" },
+  { href: "/", label: "🤖 בוטים" },
+  { href: "/inbox", label: "💬 שיחות" },
+  { href: "/analytics", label: "📊 נתונים" },
+  { href: "/simulator", label: "🧪 סימולטור" },
+  { href: "/whatsapp", label: "📱 וואטסאפ" },
 ];
 
 export function Shell({ children }: { children: React.ReactNode }) {
@@ -96,7 +96,10 @@ export function Shell({ children }: { children: React.ReactNode }) {
   return (
     <ConfigContext.Provider value={config}>
       <header className="topbar">
-        <strong>Bot Studio</strong>
+        <Link href="/" className="brand">
+          <span className="brand-mark">💬</span>
+          Bot Studio
+        </Link>
         <nav>
           {NAV.map((n) => {
             const active = n.href === "/" ? path === "/" || path.startsWith("/bots") : path.startsWith(n.href);
