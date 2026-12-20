@@ -22,9 +22,38 @@ export function Linkified({ text }: { text: string }) {
   );
 }
 
+export function formatPhone(digits: string): string {
+  const d = digits.replace(/\D/g, "");
+  if (d.startsWith("972") && d.length === 12) return `+972 ${d.slice(3, 5)}-${d.slice(5, 8)}-${d.slice(8)}`;
+  return d ? `+${d}` : "";
+}
+
+/** How a contact card looks in WhatsApp. */
+export function ContactCard({ name, phone, org }: { name: string; phone: string; org?: string }) {
+  return (
+    <div className="msg bot contact-card">
+      <div className="contact-card-top">
+        <span className="contact-avatar">👤</span>
+        <div>
+          <b>{name || "…"}</b>
+          {org && <div className="muted small">{org}</div>}
+          <div className="muted small" dir="ltr">
+            {formatPhone(phone) || "מספר טלפון"}
+          </div>
+        </div>
+      </div>
+      <div className="contact-card-actions">
+        <span>הודעה</span>
+        <span>שמירת איש קשר</span>
+      </div>
+    </div>
+  );
+}
+
 function BotMessage({ m, onTap, open }: { m: Outgoing; onTap?: (id: string, title: string) => void; open: boolean }) {
   const [expanded, setExpanded] = useState(open);
   useEffect(() => setExpanded(open), [open]);
+  if (m.kind === "contact") return <ContactCard name={m.name} phone={m.phone} org={m.org} />;
   return (
     <div className="msg bot">
       <Linkified text={m.text} />

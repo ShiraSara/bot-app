@@ -10,6 +10,7 @@ export const NODE_TYPES: { type: NodeType; label: string; icon: string; help: st
   { type: "input", label: "בקשת פרטים", icon: "✍️", help: "הבוט מבקש משהו (שם, מספר הזמנה, תמונה) ושומר את מה שנשלח" },
   { type: "scoreResult", label: "תוצאת שאלון", icon: "🏆", help: "בוחר את המוצר שקיבל הכי הרבה נקודות בתשובות" },
   { type: "handoff", label: "העברה לנציגה", icon: "🙋‍♀️", help: "הבוט נעצר והשיחה עוברת לתיבת \"שיחות\"" },
+  { type: "contact", label: "כרטיס איש קשר", icon: "📇", help: "שולח כרטיס איש קשר שאפשר לשמור בלחיצה (למשל כדי לראות את הסטטוסים שלך) וממשיך לשלב הבא" },
   { type: "end", label: "סיום שיחה", icon: "🏁", help: "מסיים את השיחה (אפשר עם הודעה אחרונה)" },
 ];
 
@@ -27,6 +28,13 @@ export function newNode(type: NodeType): DraftNode {
       return { type, outcomes: {}, tieBreaker: "" };
     case "handoff":
       return { type, text: "נציגה תחזור אלייך כאן בהקדם 💜" };
+    case "contact":
+      return {
+        type,
+        text: "לפני שנתחיל – שמרי אותנו באנשי הקשר 💜 ככה תראי את כל המבצעים וההגרלות בסטטוס",
+        name: "",
+        phone: "",
+      };
     case "end":
       return { type, text: "תודה! 💜" };
   }
@@ -42,7 +50,7 @@ export function uniqueId(draft: Draft, base: string) {
 export function targets(node: DraftNode): string[] {
   const out: string[] = [];
   if (node.followUp?.goto) out.push(node.followUp.goto);
-  if (node.type === "message" && node.next) out.push(node.next);
+  if ((node.type === "message" || node.type === "contact") && node.next) out.push(node.next);
   if (node.type === "choice") out.push(...node.options.map((o) => o.next).filter(Boolean));
   if (node.type === "input" && node.next) out.push(node.next);
   if (node.type === "scoreResult") out.push(...Object.values(node.outcomes));
@@ -65,7 +73,7 @@ export function renameNode(draft: Draft, from: string, to: string): Draft {
   for (const [id, n] of Object.entries(draft.nodes)) {
     const c = structuredClone(n);
     if (c.followUp) c.followUp.goto = r(c.followUp.goto)!;
-    if (c.type === "message") c.next = r(c.next);
+    if (c.type === "message" || c.type === "contact") c.next = r(c.next);
     if (c.type === "input") c.next = r(c.next)!;
     if (c.type === "choice") c.options = c.options.map((o) => ({ ...o, next: r(o.next)! }));
     if (c.type === "scoreResult") c.outcomes = Object.fromEntries(Object.entries(c.outcomes).map(([k, v]) => [k, r(v)!]));
@@ -82,6 +90,7 @@ export function renameNode(draft: Draft, from: string, to: string): Draft {
 
 export function nodeSummary(n: DraftNode): string {
   if (n.type === "scoreResult") return Object.keys(n.outcomes).join(" / ") || "—";
+  if (n.type === "contact") return `📇 ${n.name || "איש קשר"}`;
   const t = ("text" in n ? n.text : "") ?? "";
   return t.split("\n").find((l) => l.trim()) ?? "";
 }

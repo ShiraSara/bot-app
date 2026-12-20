@@ -140,6 +140,21 @@ export function toGraphPayload(to: string, o: Outgoing): Record<string, unknown>
           },
         },
       };
+    case "contact": {
+      const [first, ...rest] = o.name.trim().split(/\s+/);
+      return {
+        ...base,
+        type: "contacts",
+        contacts: [
+          {
+            name: { formatted_name: o.name, first_name: first || o.name, ...(rest.length ? { last_name: rest.join(" ") } : {}) },
+            // wa_id adds the "Message" button and links the card to the WhatsApp account.
+            phones: [{ phone: `+${o.phone}`, type: "CELL", wa_id: o.phone }],
+            ...(o.org ? { org: { company: o.org } } : {}),
+          },
+        ],
+      };
+    }
   }
 }
 

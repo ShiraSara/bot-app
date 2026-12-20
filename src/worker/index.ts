@@ -1,3 +1,4 @@
+import { toVCard } from "../lib/vcard";
 import { Hono } from "hono";
 import type { Context, Next } from "hono";
 import { Router } from "../engine/router";
@@ -371,6 +372,42 @@ admin.get("/conversations", async (c) => {
      ORDER BY c.last_message_at DESC LIMIT 200`,
   ).all<Record<string, unknown> & { lastEntry: string | null }>();
   return c.json(results.map((r) => ({ ...r, lastEntry: r.lastEntry ? JSON.parse(r.lastEntry) : null })));
+});
+
+/**
+ * Everyone who started a bot, as a contacts file to import into the phone that
+ * posts WhatsApp statuses (statuses only show to people saved on both sides).
+ */
+admin.get("/contacts.vcf", async (c) => {
+  const bot = c.req.query("bot") || null;
+  const { results } = await c.env.DB.prepare(
+    `SELECT e.contact_id AS id, c.name, e.bot_id AS botId, b.name AS botName, MIN(e.at) AS firstAt
+     FROM events e
+     LEFT JOIN contacts c ON c.id = e.contact_id
+     LEFT JOIN bots b ON b.id = e.bot_id
+     WHERE e.type = 'session_started' AND (?1 IS NULL OR e.bot_id = ?1)
+     GROUP BY e.contact_id, e.bot_id
+     ORDER BY firstAt`,
+  )
+    .bind(bot)
+    .all<{ id: string; name: string | null; botId: string; botName: string | null; firstAt: number }>();
+  // One card per person; the first bot they used names the label.
+  const seen = new Set<string>();
+  const people = results.filter((r) => /^\d{8,15}$/.test(r.id) && !seen.has(r.id) && seen.add(r.id));
+  const vcf = toVCard(
+    people.map((r) => ({
+      phone: r.id,
+      name: r.name,
+      label: r.botName ?? r.botId,
+      note: `הגיעה לבוט ${r.botName ?? r.botId} ב-${new Date(r.firstAt).toISOString().slice(0, 10)}`,
+    })),
+  );
+  const file = `contacts-${bot ?? "all"}-${new Date().toISOString().slice(0, 10)}.vcf`;
+  return c.body(vcf, 200, {
+    "content-type": "text/vcard; charset=utf-8",
+    "content-disposition": `attachment; filename="${file}"`,
+    "x-contact-count": String(people.length),
+  });
 });
 
 admin.get("/conversations/:cid", async (c) => {

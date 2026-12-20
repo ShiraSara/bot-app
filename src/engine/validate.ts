@@ -26,6 +26,7 @@ function refs(node: BotNode): string[] {
   if (node.followUp) out.push(node.followUp.goto);
   switch (node.type) {
     case "message":
+    case "contact":
       if (node.next) out.push(node.next);
       break;
     case "choice":
@@ -87,6 +88,12 @@ export function validateBot(bot: Bot): Issue[] {
             err(`description of "${o.id}" is ${o.description.length} chars (max ${LIMITS.listRowDescription})`, id);
         }
       }
+    }
+
+    if (node.type === "contact") {
+      if (node.text && node.text.length > LIMITS.textBody) err("text too long", id);
+      const digits = node.phone.replace(/\D/g, "");
+      if (digits.startsWith("0")) err(`phone "${node.phone}" must start with the country code (972...), not 0`, id);
     }
 
     if (node.type === "input" && node.text.length > LIMITS.textBody) err("text too long", id);

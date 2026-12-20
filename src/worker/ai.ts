@@ -28,6 +28,7 @@ Node is one of:
 - { type: "input", text, variable, accept?: "text"|"image", retryText?, next }   // waits for free text or a photo, saved in {{variable}}
 - { type: "scoreResult", outcomes: {outcome: nodeId}, tieBreaker: outcome }      // picks the outcome with the most points from option.scores
 - { type: "handoff", text, summary? }   // hands the chat to a human; summary may use {{variables}}
+- { type: "contact", text?, name, phone, org?, next?: nodeId }   // sends text (optional) then a contact card to save; phone in international digits e.g. "972501234567"; continues to next
 - { type: "end", text? }
 FollowUp = { afterMinutes: number, goto: nodeId, cancelOnUserMessage?: true }   // e.g. ask "did you buy?" 10 minutes later
 
@@ -43,6 +44,7 @@ Rules:
 - If the spec mentions a link that is missing, write the text with a placeholder like [קישור] and add a "note" field on that node.
 - Use a choice node after an answer so the user can go back to the menu or talk to a human.
 - Give option ids that are stable and meaningful.
+- If the spec asks users to save a number / follow the WhatsApp status, use a "contact" node with that phone (if no phone is given, use "972500000000" and add a "note" asking to fill it in).
 
 Here are two complete example bots in this format:
 EXAMPLE 1:

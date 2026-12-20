@@ -10,7 +10,7 @@
   --accent-soft: #e6f4f1;
   --shadow: 0 1px 2px rgba(16, 24, 40, .04), 0 4px 16px rgba(16, 24, 40, .05);
   --radius: 14px;
-  --t-message: #e0f2fe; --t-choice: #ede9fe; --t-input: #fef3c7; --t-scoreResult: #fce7f3; --t-handoff: #ffedd5; --t-end: #e5e7eb;
+  --t-message: #e0f2fe; --t-choice: #ede9fe; --t-input: #fef3c7; --t-scoreResult: #fce7f3; --t-handoff: #ffedd5; --t-contact: #dcfce7; --t-end: #e5e7eb;
   --danger: #dc2626;
   --ok-bg: #dcfce7;
   --ok-text: #166534;
@@ -38,7 +38,7 @@
     --accent-strong: #06cf9c;
     --accent-soft: #10332d;
     --shadow: none;
-    --t-message: #0c3a52; --t-choice: #2e2459; --t-input: #4a3a0b; --t-scoreResult: #4d1a36; --t-handoff: #4a2a0c; --t-end: #2a3942;
+    --t-message: #0c3a52; --t-choice: #2e2459; --t-input: #4a3a0b; --t-scoreResult: #4d1a36; --t-handoff: #4a2a0c; --t-contact: #12432a; --t-end: #2a3942;
     --danger: #f87171;
     --ok-bg: #14532d;
     --ok-text: #bbf7d0;
@@ -157,6 +157,12 @@ button.chip:hover { border-color: var(--accent); }
 .msg { max-width: 82%; padding: 8px 10px; border-radius: 8px; white-space: pre-wrap; word-wrap: break-word; line-height: 1.45; box-shadow: 0 1px 1px rgba(0,0,0,.08); }
 .msg.user { align-self: flex-end; background: var(--bubble-out); }
 .msg.bot { align-self: flex-start; background: var(--bubble-in); }
+.contact-card { min-width: 220px; padding: 0 !important; overflow: hidden; }
+.contact-card-top { display: flex; gap: 10px; align-items: center; padding: 10px 12px; }
+.contact-avatar { width: 40px; height: 40px; border-radius: 50%; background: var(--border); display: grid; place-items: center; font-size: 20px; flex: none; }
+.contact-card-actions { display: flex; border-top: 1px solid var(--border); }
+.contact-card-actions span { flex: 1; text-align: center; padding: 8px 4px; color: var(--link, #027eb5); font-size: 13px; }
+.contact-card-actions span + span { border-inline-start: 1px solid var(--border); }
 .msg.agent { align-self: flex-start; background: var(--bubble-agent); }
 .msg.system { align-self: center; background: var(--system); font-size: 13px; max-width: 90%; text-align: center; }
 .msg-who { font-size: 12px; font-weight: 600; color: var(--accent); }
@@ -212,7 +218,7 @@ button.chip:hover { border-color: var(--accent); }
 .type-icon { width: 38px; height: 38px; border-radius: 11px; display: grid; place-items: center; font-size: 19px; flex: none; background: var(--t-end); }
 .type-icon.small { width: 30px; height: 30px; border-radius: 9px; font-size: 15px; }
 .t-message { background: var(--t-message); } .t-choice { background: var(--t-choice); } .t-input { background: var(--t-input); }
-.t-scoreResult { background: var(--t-scoreResult); } .t-handoff { background: var(--t-handoff); } .t-end { background: var(--t-end); }
+.t-scoreResult { background: var(--t-scoreResult); } .t-handoff { background: var(--t-handoff); } .t-contact { background: var(--t-contact); } .t-end { background: var(--t-end); }
 .type-picker { display: flex; flex-direction: column; gap: 4px; background: var(--panel-2); border: 1px solid var(--border); border-radius: 12px; padding: 6px; }
 .type-picker button { display: flex; gap: 10px; align-items: center; text-align: right; background: none; border: none; border-radius: 9px; padding: 6px; color: var(--text); }
 .type-picker button:hover { background: var(--panel); }
@@ -298,6 +304,10 @@ textarea.json { font-family: ui-monospace, Menlo, monospace; font-size: 13px; mi
 .inbox-list li button { width: 100%; text-align: right; background: none; border: none; border-bottom: 1px solid var(--border); padding: 10px 6px; color: var(--text); display: flex; flex-direction: column; gap: 3px; }
 .inbox-list li button.active { background: var(--accent-soft); }
 .inbox-chat { min-width: 0; }
+.export-contacts { border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; margin-bottom: 10px; background: var(--panel-2); }
+.export-contacts summary { cursor: pointer; font-weight: 600; }
+.export-contacts .row { gap: 8px; }
+.export-contacts select { flex: 1; min-width: 0; }
 .inbox-chat .chat { height: 100%; }
 
 /* analytics */

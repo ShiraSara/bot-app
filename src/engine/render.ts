@@ -56,3 +56,8 @@ export function renderChoice(nodeId: string, node: ChoiceNode, vars: Record<stri
     })),
   };
 }
+
+/** Plain-text version of an outgoing message (logs, previews, tests). */
+export function outgoingText(o: Outgoing): string {
+  return o.kind === "contact" ? `📇 ${o.name} +${o.phone}` : o.text;
+}

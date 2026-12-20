@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { Session } from "@/engine/types";
 import type { TranscriptEntry } from "@/engine/store";
-import { api } from "@/lib/api";
+import { api, apiBlobUrl } from "@/lib/api";
 import { Chat } from "@/components/Chat";
 
 type Row = {
@@ -17,6 +17,52 @@ type Row = {
   lastEntry: TranscriptEntry | null;
 };
 
+/** Download everyone who used a bot as a .vcf, to save them on the phone that posts statuses. */
+function ExportContacts() {
+  const [bots, setBots] = useState<{ id: string; name: string }[]>([]);
+  const [bot, setBot] = useState("");
+  const [msg, setMsg] = useState("");
+  useEffect(() => {
+    api<{ id: string; name: string }[]>("/bots").then(setBots).catch(() => {});
+  }, []);
+  const download = async () => {
+    setMsg("מכינה קובץ…");
+    try {
+      const url = await apiBlobUrl(`/contacts.vcf${bot ? `?bot=${encodeURIComponent(bot)}` : ""}`);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `contacts-${bot || "all"}-${new Date().toISOString().slice(0, 10)}.vcf`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+      setMsg("");
+    } catch (e) {
+      setMsg((e as Error).message);
+    }
+  };
+  return (
+    <details className="export-contacts">
+      <summary>📇 ייצוא לקוחות לאנשי קשר</summary>
+      <p className="muted small">
+        כדי שלקוחה תראה את הסטטוס שלך, צריך שגם את תשמרי אותה. מורידים קובץ, ומייבאים אותו ב-Google Contacts (או פותחים בטלפון) בחשבון של הטלפון שמעלה סטטוסים.
+      </p>
+      <div className="row">
+        <select value={bot} onChange={(e) => setBot(e.target.value)}>
+          <option value="">כל הבוטים</option>
+          {bots.map((b) => (
+            <option key={b.id} value={b.id}>
+              {b.name}
+            </option>
+          ))}
+        </select>
+        <button className="btn primary" onClick={download}>
+          ⬇ הורדה
+        </button>
+      </div>
+      {msg && <p className="muted small">{msg}</p>}
+    </details>
+  );
+}
+
 type Detail = {
   contact: { id: string; name: string | null };
   windowOpen: boolean;
@@ -28,7 +74,7 @@ type Detail = {
 function preview(e: TranscriptEntry | null): string {
   if (!e) return "";
   if (e.from === "system" || e.from === "agent") return e.text;
-  if (e.from === "bot") return `🤖 ${e.message.text}`;
+  if (e.from === "bot") return `🤖 ${e.message.kind === "contact" ? `📇 ${e.message.name}` : e.message.text}`;
   const m = e.message;
   if (m.kind === "text") return m.text;
   if (m.kind === "reply") return m.title ?? "";
@@ -105,6 +151,7 @@ export default function InboxPage() {
   return (
     <div className="inbox">
       <aside className="inbox-list">
+        <ExportContacts />
         <div className="tabs">
           <button className={filter === "handoff" ? "active" : ""} onClick={() => setFilter("handoff")}>
             ממתינות לנציגה

@@ -64,3 +64,8 @@ src/bots/     הבוטים שמגיעים עם הקוד ותבניות לבוט 
 src/app/      הדשבורד (Next.js, מיוצא כאתר סטטי)
 tests/        בדיקות
 ```
+
+## Contact card and status viewers
+
+- The **כרטיס איש קשר** step (`type: "contact"`) sends a contact card that can be saved with one tap, for example the number that posts WhatsApp statuses. You can send a message before the card, and the bot then continues to `next`.
+- WhatsApp only shows a status to people who are saved on **both** phones. In **שיחות**, use **📇 ייצוא לקוחות לאנשי קשר** to download everyone who used a bot as a `.vcf` file (`GET /api/admin/contacts.vcf?bot=<id>`), then import that file in Google Contacts on the phone that posts statuses.

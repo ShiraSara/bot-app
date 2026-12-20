@@ -116,6 +116,16 @@ class Run {
           });
           return;
         }
+        case "contact":
+          if (node.text) this.text(node.text);
+          this.outgoing.push({
+            kind: "contact",
+            name: interpolate(node.name, s.vars),
+            phone: node.phone.replace(/\D/g, ""),
+            ...(node.org ? { org: node.org } : {}),
+          });
+          id = node.next;
+          break;
         case "end":
           if (node.text) this.text(node.text);
           s.status = "ended";

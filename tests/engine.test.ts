@@ -6,6 +6,7 @@ import { platformConfig } from "@/bots";
 import { templates } from "@/bots/templates";
 import { quietZomee } from "@/bots/patches";
 import type { Outgoing } from "@/engine/types";
+import { outgoingText as tx } from "@/engine/render";
 
 const T0 = Date.UTC(2026, 10, 29, 10, 0);
 const MIN = 60_000;
@@ -21,7 +22,7 @@ function setup() {
 }
 
 const last = (out: Outgoing[]) => out[out.length - 1];
-const allText = (out: Outgoing[]) => out.map((o) => o.text).join("\n");
+const allText = (out: Outgoing[]) => out.map(tx).join("\n");
 
 describe("routing on a shared number", () => {
   it("unknown sender without a code gets the default reply", async () => {
@@ -35,7 +36,7 @@ describe("routing on a shared number", () => {
     const { send, session } = setup();
     const r = await send("הי, הגעתי מהסטורי ZOMEE");
     expect(r.botId).toBe("zomee");
-    expect(r.outgoing[0].text).toContain("חלבית");
+    expect(tx(r.outgoing[0])).toContain("חלבית");
     expect(last(r.outgoing).kind).toBe("list");
     expect((await session())?.source).toBe("ZOMEE");
   });
@@ -122,9 +123,9 @@ describe("returns flow, handoff and fallbacks", () => {
     await tap("returns::start_return");
     await send("12345");
     const noPhoto = await send("הנה");
-    expect(noPhoto.outgoing[0].text).toContain("תמונה");
+    expect(tx(noPhoto.outgoing[0])).toContain("תמונה");
     const r = await router.handleIncoming("u1", { kind: "image", url: "https://img/1.jpg" }, T0 + 60 * MIN);
-    expect(r.outgoing[0].text).toContain("נציגה");
+    expect(tx(r.outgoing[0])).toContain("נציגה");
     const s = await session();
     expect(s?.status).toBe("handoff");
     expect(s?.vars.orderNumber).toBe("12345");
@@ -142,9 +143,9 @@ describe("returns flow, handoff and fallbacks", () => {
     const { send } = setup();
     await send("ZOMEE");
     const r1 = await send("בלה בלה");
-    expect(r1.outgoing[0].text).toContain("לא הבנתי");
+    expect(tx(r1.outgoing[0])).toContain("לא הבנתי");
     const r2 = await send("עוד שטויות");
-    expect(r2.outgoing[0].text).toContain("משהו נוסף");
+    expect(tx(r2.outgoing[0])).toContain("משהו נוסף");
   });
 
   it("an old button from earlier in the chat still works", async () => {
@@ -153,14 +154,14 @@ describe("returns flow, handoff and fallbacks", () => {
     await tap("main_menu::coupon");
     const r = await tap("main_menu::shipping");
     expect(last(r.outgoing).kind).toBe("buttons");
-    expect(last(r.outgoing).text).toContain("המשלוח");
+    expect(tx(last(r.outgoing))).toContain("המשלוח");
   });
 
   it("session expires after 24h and restarts without a code", async () => {
     const { send, router } = setup();
     await send("ZOMEE");
     const r = await router.handleIncoming("u1", { kind: "text", text: "הי" }, T0 + 25 * 60 * MIN);
-    expect(r.outgoing[0].text).toContain("חלבית");
+    expect(tx(r.outgoing[0])).toContain("חלבית");
   });
 });
 
@@ -169,9 +170,9 @@ describe("giveaway demo", () => {
     const { send, tap } = setup();
     await send("GIVEAWAY");
     const r = await send("נועה");
-    expect(r.outgoing[0].text).toContain("נועה, כדי להשתתף");
+    expect(tx(r.outgoing[0])).toContain("נועה, כדי להשתתף");
     const done = await tap("consent::yes");
-    expect(done.outgoing[0].text).toContain("נועה, נרשמת");
+    expect(tx(done.outgoing[0])).toContain("נועה, נרשמת");
   });
 });
 
@@ -235,7 +236,7 @@ describe("main bot", () => {
     const { router } = withMain();
     const r = await router.handleIncoming("u9", { kind: "text", text: "היי" }, T0);
     expect(r.botId).toBe("zomee");
-    expect(r.outgoing[0].text).toContain("חלבית");
+    expect(tx(r.outgoing[0])).toContain("חלבית");
   });
 
   it("entry codes of other bots still win", async () => {

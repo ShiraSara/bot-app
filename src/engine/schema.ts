@@ -85,6 +85,24 @@ export const HandoffNodeSchema = z.object({
   ...baseNode,
 });
 
+/**
+ * Sends a contact card (vCard) the user can save with one tap. Typical use:
+ * "save our number so you see our WhatsApp status". Continues like a message.
+ */
+export const ContactNodeSchema = z.object({
+  type: z.literal("contact"),
+  /** Optional message sent right before the card. */
+  text: z.string().optional(),
+  /** Name shown on the card and saved in the user's phone. */
+  name: z.string().min(1),
+  /** International format, digits only is fine: 972501234567. */
+  phone: z.string().regex(/^\+?[\d\s-]{8,20}$/, "phone must be an international number, e.g. 972501234567"),
+  /** Company / business name on the card. */
+  org: z.string().optional(),
+  next: nodeId.optional(),
+  ...baseNode,
+});
+
 export const EndNodeSchema = z.object({
   type: z.literal("end"),
   text: z.string().optional(),
@@ -97,6 +115,7 @@ export const NodeSchema = z.discriminatedUnion("type", [
   InputNodeSchema,
   ScoreResultNodeSchema,
   HandoffNodeSchema,
+  ContactNodeSchema,
   EndNodeSchema,
 ]);
 

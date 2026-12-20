@@ -16,7 +16,9 @@ export type Outgoing =
       text: string;
       button: string;
       rows: { id: string; title: string; description?: string }[];
-    };
+    }
+  /** A contact card the user can save. `phone` is digits only, with country code. */
+  | { kind: "contact"; name: string; phone: string; org?: string };
 
 export type PendingFollowUp = {
   id: string;

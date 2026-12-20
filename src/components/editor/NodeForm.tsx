@@ -3,6 +3,7 @@
 import { LIMITS } from "@/engine/render";
 import type { Issue } from "@/engine/validate";
 import { useEditor } from "./context";
+import { ContactCard } from "@/components/Chat";
 import {
   type Draft,
   type DraftNode,
@@ -115,7 +116,7 @@ function StepPreview({ node }: { node: DraftNode }) {
         <div className="msg system">🏆 כאן הבוט בוחר תוצאה לפי הניקוד ועובר לשלב המתאים (לא נשלחת הודעה)</div>
       ) : (
         <>
-          {text ? <div className="msg bot">{text}</div> : node.type === "end" ? <div className="msg system">השיחה מסתיימת בלי הודעה</div> : <div className="msg bot muted">(טקסט ריק)</div>}
+          {text ? <div className="msg bot">{text}</div> : node.type === "end" || node.type === "contact" ? <div className="msg system">השיחה מסתיימת בלי הודעה</div> : <div className="msg bot muted">(טקסט ריק)</div>}
           {node.type === "choice" &&
             (choiceMode(node) === "buttons" ? (
               <div className="pv-buttons">
@@ -129,6 +130,7 @@ function StepPreview({ node }: { node: DraftNode }) {
               </div>
             ))}
           {node.type === "input" && <div className="msg system">⏳ מחכה ש{node.accept === "image" ? "תשלח תמונה" : "תכתוב תשובה"}</div>}
+          {node.type === "contact" && <ContactCard name={node.name} phone={node.phone} org={node.org} />}
           {node.type === "handoff" && <div className="msg system">🙋‍♀️ השיחה עוברת לנציגה בתיבת &quot;שיחות&quot;</div>}
         </>
       )}
@@ -243,6 +245,48 @@ export function NodeForm({
             </>
           )}
 
+          {node.type === "contact" && (
+            <>
+              <TextArea
+                label="הודעה לפני הכרטיס (לא חובה)"
+                value={node.text ?? ""}
+                max={LIMITS.textBody}
+                rows={3}
+                onChange={(v) => set({ text: v || undefined })}
+              />
+              <div className="grid2">
+                <label className="field">
+                  <span>השם שיישמר בטלפון</span>
+                  <input value={node.name} placeholder="למשל: Zomee ישראל 💜" onChange={(e) => set({ name: e.target.value })} />
+                </label>
+                <label className="field">
+                  <span>מספר טלפון</span>
+                  <input
+                    value={node.phone}
+                    dir="ltr"
+                    placeholder="972501234567"
+                    onChange={(e) => {
+                      const d = e.target.value.replace(/[^\d+]/g, "");
+                      set({ phone: d.startsWith("05") ? `972${d.slice(1)}` : d });
+                    }}
+                  />
+                  <small className="muted">המספר שממנו מעלים סטטוסים. אם תכתבי 05… זה יהפוך אוטומטית ל-972</small>
+                </label>
+              </div>
+              <label className="field">
+                <span>שם העסק בכרטיס (לא חובה)</span>
+                <input value={node.org ?? ""} onChange={(e) => set({ org: e.target.value || undefined })} />
+              </label>
+              <p className="muted small">
+                💡 כדי שהלקוחה תראה את הסטטוסים, גם את צריכה לשמור אותה אצלך. בעמוד &quot;שיחות&quot; יש כפתור ייצוא של כל הלקוחות לקובץ אנשי קשר.
+              </p>
+              <label className="field">
+                <span>ואחר כך</span>
+                <NodeSelect draft={draft} value={node.next} allowNone onChange={(next) => set({ next })} />
+              </label>
+            </>
+          )}
+
           {node.type === "end" && <TextArea label="הודעת סיום (לא חובה)" value={node.text ?? ""} onChange={(v) => set({ text: v || undefined })} />}
         </div>
         <StepPreview node={node} />
@@ -304,6 +348,8 @@ function newNodeOf(t: DraftNode["type"]): DraftNode {
       return { type: t, outcomes: {}, tieBreaker: "" };
     case "handoff":
       return { type: t, text: "" };
+    case "contact":
+      return { type: t, name: "", phone: "" };
     case "end":
       return { type: t };
   }
