@@ -1,4 +1,4 @@
-import type { ChoiceNode } from "./schema";
+import type { BotNode, ChoiceNode } from "./schema";
 import type { Outgoing } from "./types";
 
 /** WhatsApp Cloud API limits for interactive messages. */
@@ -60,4 +60,12 @@ export function renderChoice(nodeId: string, node: ChoiceNode, vars: Record<stri
 /** Plain-text version of an outgoing message (logs, previews, tests). */
 export function outgoingText(o: Outgoing): string {
   return o.kind === "contact" ? `📇 ${o.name} +${o.phone}` : o.text;
+}
+
+export const SAVED_OPTION = "saved";
+
+/** The "did you save us?" question of a contact step. */
+export function renderAskSaved(nodeId: string, node: Extract<BotNode, { type: "contact" }>, vars: Record<string, string>): Outgoing {
+  const ask = node.askSaved!;
+  return { kind: "buttons", text: interpolate(ask.text, vars), buttons: [{ id: optionPayload(nodeId, SAVED_OPTION), title: ask.button }] };
 }

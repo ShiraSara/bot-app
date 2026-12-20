@@ -100,7 +100,10 @@ export function SimPanel({ bots, autoStartCode, compact = false }: { bots: Bot[]
             <dt>תזכורות</dt>
             <dd>
               {s.followUps.length
-                ? s.followUps.map((f) => `${f.goto} בעוד ${Math.max(0, Math.round((f.dueAt - snap!.now) / 60000))} דק׳`).join(", ")
+                ? s.followUps.map((f) => {
+                    const sec = Math.max(0, Math.round((f.dueAt - snap!.now) / 1000));
+                    return `${f.askSaved ? `"שמרת?" (${f.goto})` : f.goto} בעוד ${sec < 60 ? `${sec} שנ׳` : `${Math.round(sec / 60)} דק׳`}`;
+                  }).join(", ")
                 : "—"}
             </dd>
           </dl>

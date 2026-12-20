@@ -94,6 +94,11 @@ export function validateBot(bot: Bot): Issue[] {
       if (node.text && node.text.length > LIMITS.textBody) err("text too long", id);
       const digits = node.phone.replace(/\D/g, "");
       if (digits.startsWith("0")) err(`phone "${node.phone}" must start with the country code (972...), not 0`, id);
+      if (node.askSaved) {
+        if (node.askSaved.button.length > LIMITS.buttonTitle)
+          err(`button "${node.askSaved.button}" is ${node.askSaved.button.length} chars (max ${LIMITS.buttonTitle})`, id);
+        if (node.askSaved.text.length > LIMITS.interactiveBody) err("question text too long", id);
+      }
     }
 
     if (node.type === "input" && node.text.length > LIMITS.textBody) err("text too long", id);

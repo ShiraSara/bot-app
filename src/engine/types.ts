@@ -25,6 +25,8 @@ export type PendingFollowUp = {
   dueAt: number;
   goto: string;
   cancelOnUserMessage: boolean;
+  /** Re-send the "did you save the contact?" question of contact step `goto`, instead of entering it. */
+  askSaved?: boolean;
 };
 
 export type SessionStatus = "active" | "handoff" | "ended";

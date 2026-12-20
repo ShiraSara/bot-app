@@ -131,6 +131,15 @@ function StepPreview({ node }: { node: DraftNode }) {
             ))}
           {node.type === "input" && <div className="msg system">⏳ מחכה ש{node.accept === "image" ? "תשלח תמונה" : "תכתוב תשובה"}</div>}
           {node.type === "contact" && <ContactCard name={node.name} phone={node.phone} org={node.org} />}
+          {node.type === "contact" && node.askSaved && (
+            <>
+              <div className="msg system">⏳ {waitLabel(node.askSaved.afterSeconds ?? 60)}</div>
+              <div className="msg bot">{node.askSaved.text ?? "שמרת? 😊"}</div>
+              <div className="pv-buttons">
+                <span>{node.askSaved.button || "שמרתי ✅"}</span>
+              </div>
+            </>
+          )}
           {node.type === "handoff" && <div className="msg system">🙋‍♀️ השיחה עוברת לנציגה בתיבת &quot;שיחות&quot;</div>}
         </>
       )}
@@ -277,11 +286,12 @@ export function NodeForm({
                 <span>שם העסק בכרטיס (לא חובה)</span>
                 <input value={node.org ?? ""} onChange={(e) => set({ org: e.target.value || undefined })} />
               </label>
+              <AskSavedFields node={node} onChange={onChange} />
               <p className="muted small">
                 💡 כדי שהלקוחה תראה את הסטטוסים, גם את צריכה לשמור אותה אצלך. בעמוד &quot;שיחות&quot; יש כפתור ייצוא של כל הלקוחות לקובץ אנשי קשר.
               </p>
               <label className="field">
-                <span>ואחר כך</span>
+                <span>{node.askSaved ? "אחרי שאישרה ששמרה" : "ואחר כך"}</span>
                 <NodeSelect draft={draft} value={node.next} allowNone onChange={(next) => set({ next })} />
               </label>
             </>
@@ -331,6 +341,64 @@ export function NodeForm({
         <FollowUpFields node={node} draft={draft} onChange={onChange} />
         <TextArea label="הערה לעצמי (לא נשלחת)" value={node.note ?? ""} rows={2} onChange={(v) => set({ note: v || undefined })} />
       </details>
+    </div>
+  );
+}
+
+const WAIT_OPTIONS = [0, 30, 60, 120, 300, 600];
+
+function waitLabel(sec: number): string {
+  if (sec <= 0) return "מיד אחרי הכרטיס";
+  if (sec < 60) return `אחרי ${sec} שניות`;
+  const m = Math.round(sec / 60);
+  return m === 1 ? "אחרי דקה" : `אחרי ${m} דקות`;
+}
+
+type ContactDraft = Extract<DraftNode, { type: "contact" }>;
+
+function AskSavedFields({ node, onChange }: { node: ContactDraft; onChange: (n: DraftNode) => void }) {
+  const ask = node.askSaved;
+  const setAsk = (patch: Partial<NonNullable<ContactDraft["askSaved"]>>) =>
+    onChange({ ...node, askSaved: { afterSeconds: 60, text: "שמרת? 😊", button: "שמרתי ✅", ...ask, ...patch } });
+  const secs = ask?.afterSeconds ?? 60;
+  return (
+    <div className="ask-saved">
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={!!ask}
+          onChange={(e) => (e.target.checked ? setAsk({}) : onChange({ ...node, askSaved: undefined }))}
+        />
+        <span>לחכות שתאשר ששמרה, ורק אז להמשיך</span>
+      </label>
+      {ask && (
+        <>
+          <div className="grid2">
+            <label className="field">
+              <span>מתי לשאול &quot;שמרת?&quot;</span>
+              <select value={secs} onChange={(e) => setAsk({ afterSeconds: Number(e.target.value) })}>
+                {[...new Set([...WAIT_OPTIONS, secs])]
+                  .sort((a, b) => a - b)
+                  .map((v) => (
+                    <option key={v} value={v}>
+                      {waitLabel(v)}
+                    </option>
+                  ))}
+              </select>
+              <small className="muted">{secs > 0 ? "בערך – הבוט בודק פעם בדקה" : "הכפתור מופיע מיד מתחת לכרטיס"}</small>
+            </label>
+            <label className="field">
+              <span>טקסט הכפתור</span>
+              <input value={ask.button ?? ""} maxLength={LIMITS.buttonTitle} onChange={(e) => setAsk({ button: e.target.value })} />
+              <small className="muted">
+                {(ask.button ?? "").length}/{LIMITS.buttonTitle}
+              </small>
+            </label>
+          </div>
+          <TextArea label="השאלה" value={ask.text ?? ""} rows={2} max={LIMITS.interactiveBody} onChange={(text) => setAsk({ text })} />
+          <small className="muted">אם היא כותבת משהו לפני שנשאלה – זה נחשב כאישור והבוט ממשיך.</small>
+        </>
+      )}
     </div>
   );
 }

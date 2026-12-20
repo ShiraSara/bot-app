@@ -324,3 +324,7 @@ th { color: var(--muted); font-weight: 500; }
 .check { display: flex; gap: 8px; align-items: baseline; }
 .check.ok > span:first-child { color: var(--ok-text); font-weight: 700; }
 .check.bad > span:first-child { color: var(--danger); font-weight: 700; }
+
+.ask-saved { border: 1px dashed var(--border); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; background: var(--panel-2); }
+.ask-saved .check { display: flex; gap: 8px; align-items: center; font-weight: 600; cursor: pointer; }
+.ask-saved .check input { width: auto; }

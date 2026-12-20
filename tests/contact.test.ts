@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { loadBot } from "@/engine/validate";
-import { newSession, start, handleMessage } from "@/engine/engine";
+import { newSession, start, handleMessage, runDueFollowUps } from "@/engine/engine";
 import { toGraphPayload } from "../src/worker/whatsapp";
 import { toVCard } from "@/lib/vcard";
 
@@ -43,6 +43,43 @@ describe("contact card step", () => {
     expect(p.contacts[0].name).toEqual({ formatted_name: "Zomee ישראל", first_name: "Zomee", last_name: "ישראל" });
     expect(p.contacts[0].phones[0]).toMatchObject({ phone: "+972501234567", wa_id: "972501234567" });
     expect(p.contacts[0].org).toEqual({ company: "Zomee" });
+  });
+});
+
+describe("waiting until she saved the contact", () => {
+  const withAsk = (afterSeconds: number) =>
+    loadBot({
+      ...raw,
+      nodes: { ...raw.nodes, save: { ...raw.nodes.save, askSaved: { afterSeconds } } },
+    }).bot!;
+
+  it("asks after the delay and continues only on the button", () => {
+    const bot = withAsk(60);
+    const r = start(bot, newSession(bot, "u", null, 0), 0);
+    expect(r.outgoing.map((o) => o.kind)).toEqual(["text", "contact"]);
+    expect(r.session.waitingFor).toBe("save");
+    expect(runDueFollowUps(bot, r.session, 30_000).outgoing).toEqual([]);
+    const due = runDueFollowUps(bot, r.session, 61_000);
+    expect(due.outgoing).toEqual([{ kind: "buttons", text: "שמרת? 😊", buttons: [{ id: "save::saved", title: "שמרתי ✅" }] }]);
+    const tap = handleMessage(bot, due.session, { kind: "reply", payload: "save::saved" }, 62_000);
+    expect(tap.outgoing[0]).toMatchObject({ kind: "buttons", text: "שמרת?" }); // the menu
+    expect(tap.session.waitingFor).toBe("menu");
+  });
+
+  it("asks right away when the delay is 0", () => {
+    const bot = withAsk(0);
+    const r = start(bot, newSession(bot, "u", null, 0), 0);
+    expect(r.outgoing.map((o) => o.kind)).toEqual(["text", "contact", "buttons"]);
+    expect(r.session.followUps).toEqual([]);
+  });
+
+  it("a message before the question counts as saved and cancels it", () => {
+    const bot = withAsk(120);
+    const r = start(bot, newSession(bot, "u", null, 0), 0);
+    const typed = handleMessage(bot, r.session, { kind: "text", text: "שמרתי" }, 10_000);
+    expect(typed.session.waitingFor).toBe("menu");
+    expect(typed.session.followUps).toEqual([]);
+    expect(runDueFollowUps(bot, typed.session, 200_000).outgoing).toEqual([]);
   });
 });
 

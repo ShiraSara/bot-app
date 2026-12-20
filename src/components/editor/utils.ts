@@ -10,7 +10,7 @@ export const NODE_TYPES: { type: NodeType; label: string; icon: string; help: st
   { type: "input", label: "בקשת פרטים", icon: "✍️", help: "הבוט מבקש משהו (שם, מספר הזמנה, תמונה) ושומר את מה שנשלח" },
   { type: "scoreResult", label: "תוצאת שאלון", icon: "🏆", help: "בוחר את המוצר שקיבל הכי הרבה נקודות בתשובות" },
   { type: "handoff", label: "העברה לנציגה", icon: "🙋‍♀️", help: "הבוט נעצר והשיחה עוברת לתיבת \"שיחות\"" },
-  { type: "contact", label: "כרטיס איש קשר", icon: "📇", help: "שולח כרטיס איש קשר שאפשר לשמור בלחיצה (למשל כדי לראות את הסטטוסים שלך) וממשיך לשלב הבא" },
+  { type: "contact", label: "כרטיס איש קשר", icon: "📇", help: "שולח כרטיס איש קשר שאפשר לשמור בלחיצה (למשל כדי לראות את הסטטוסים שלך), ואפשר לחכות שתאשר ששמרה לפני שממשיכים" },
   { type: "end", label: "סיום שיחה", icon: "🏁", help: "מסיים את השיחה (אפשר עם הודעה אחרונה)" },
 ];
 
@@ -34,6 +34,7 @@ export function newNode(type: NodeType): DraftNode {
         text: "לפני שנתחיל – שמרי אותנו באנשי הקשר 💜 ככה תראי את כל המבצעים וההגרלות בסטטוס",
         name: "",
         phone: "",
+        askSaved: { afterSeconds: 60, text: "שמרת? 😊 ברגע שתאשרי נמשיך", button: "שמרתי ✅" },
       };
     case "end":
       return { type, text: "תודה! 💜" };

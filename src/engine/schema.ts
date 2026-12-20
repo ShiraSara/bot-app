@@ -99,6 +99,18 @@ export const ContactNodeSchema = z.object({
   phone: z.string().regex(/^\+?[\d\s-]{8,20}$/, "phone must be an international number, e.g. 972501234567"),
   /** Company / business name on the card. */
   org: z.string().optional(),
+  /**
+   * Wait until the user confirms she saved the contact before moving on.
+   * The question with a single button is sent `afterSeconds` after the card
+   * (0 = right away). Any message from the user also counts as "saved".
+   */
+  askSaved: z
+    .object({
+      afterSeconds: z.number().min(0).default(60),
+      text: z.string().min(1).default("שמרת? 😊"),
+      button: z.string().min(1).default("שמרתי ✅"),
+    })
+    .optional(),
   next: nodeId.optional(),
   ...baseNode,
 });

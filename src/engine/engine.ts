@@ -1,6 +1,6 @@
 import type { Bot, BotNode } from "./schema";
 import type { BotEvent, Incoming, Outgoing, Session, StepResult } from "./types";
-import { interpolate, parsePayload, renderChoice } from "./render";
+import { interpolate, parsePayload, renderAskSaved, renderChoice, SAVED_OPTION } from "./render";
 
 /**
  * The conversation engine. Pure functions: given a bot, a session and an
@@ -124,6 +124,19 @@ class Run {
             phone: node.phone.replace(/\D/g, ""),
             ...(node.org ? { org: node.org } : {}),
           });
+          if (node.askSaved) {
+            s.waitingFor = id;
+            if (node.askSaved.afterSeconds <= 0) this.outgoing.push(renderAskSaved(id, node, s.vars));
+            else
+              s.followUps.push({
+                id: `${id}@saved@${this.now}`,
+                dueAt: this.now + node.askSaved.afterSeconds * 1000,
+                goto: id,
+                cancelOnUserMessage: true,
+                askSaved: true,
+              });
+            return;
+          }
           id = node.next;
           break;
         case "end":
@@ -202,6 +215,10 @@ export function handleMessage(bot: Bot, session: Session, msg: Incoming, now: nu
       choose(run, p.nodeId, option);
       return run.result();
     }
+    if (p && node?.type === "contact" && p.optionId === SAVED_OPTION) {
+      confirmSaved(run, p.nodeId, node.next);
+      return run.result();
+    }
   }
 
   // 3. Nothing pending (or the node was removed in a newer version): start again.
@@ -219,6 +236,12 @@ export function handleMessage(bot: Bot, session: Session, msg: Incoming, now: nu
     const option = byNumber ?? node.options.find((o) => normalize(o.label) === typed);
     if (option) choose(run, nodeId, option);
     else run.fallback(nodeId);
+    return run.result();
+  }
+
+  // Waiting for "I saved the contact": any message counts.
+  if (node.type === "contact") {
+    confirmSaved(run, nodeId, node.next);
     return run.result();
   }
 
@@ -255,6 +278,14 @@ function choose(run: Run, nodeId: string, option: { id: string; next: string; sc
   run.enter(option.next);
 }
 
+function confirmSaved(run: Run, nodeId: string, next: string | undefined) {
+  const s = run.session;
+  s.fallbackCount = 0;
+  s.waitingFor = null;
+  run.events.push({ type: "option_chosen", botId: run.bot.id, nodeId, optionId: SAVED_OPTION });
+  if (next) run.enter(next);
+}
+
 /** Fire follow-ups whose time has come. */
 export function runDueFollowUps(bot: Bot, session: Session, now: number): StepResult {
   const run = new Run(bot, session, now);
@@ -265,6 +296,13 @@ export function runDueFollowUps(bot: Bot, session: Session, now: number): StepRe
   if (s.status !== "active") return run.result();
   for (const f of due) {
     if (!bot.nodes[f.goto]) continue; // node removed since the follow-up was scheduled
+    if (f.askSaved) {
+      const n = bot.nodes[f.goto];
+      // Only if she is still at that card (didn't write or move on meanwhile).
+      if (n.type === "contact" && n.askSaved && run.session.waitingFor === f.goto)
+        run.outgoing.push(renderAskSaved(f.goto, n, run.session.vars));
+      continue;
+    }
     run.events.push({ type: "followup_fired", botId: bot.id, nodeId: f.goto });
     run.enter(f.goto);
     if (run.session.status !== "active") break;
